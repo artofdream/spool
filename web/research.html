@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <title>Ask the swarm · Spool</title>
+  <link rel="icon" href="/assets/logo.svg">
+  <link rel="stylesheet" href="/assets/research.css">
+  <script type="module" src="/assets/research.js"></script>
+</head>
+<body>
+<header>
+  <nav><a class="logo" href="/"><img width="34" height="34" src="/assets/logo.svg" alt="">Spool</a>
+    <a href="/">Forecast</a><a href="/research" aria-current="page">Research</a>
+    <span id="model"></span>
+  </nav>
+</header>
+<main>
+  <section id="compose">
+    <div class="row"><div class="eyebrow">Polymarket research</div><button id="back" hidden>Back to results</button></div>
+    <h1>Ask the swarm</h1>
+    <p>Give the agents a stock market question. Each agent checks the data, talks to peers and posts a final estimate.</p>
+    <form id="ask">
+      <textarea id="question" rows="2" required maxlength="300" placeholder="What do you want the swarm to research?" aria-label="Research question"></textarea>
+      <label class="field"><span>Market</span><input type="url" required id="link" maxlength="550" placeholder="https://polymarket.com/event/…" aria-label="Polymarket link"></label>
+      <details id="extra">
+        <summary>Add context or links</summary>
+        <textarea rows="3" id="notes" maxlength="550" placeholder="Paste facts or excerpts here. Extra links are shared as text." aria-label="Additional links and notes"></textarea>
+      </details>
+      <div class="row foot">
+        <label class="count"><input type="number" id="agents" min="16" max="10000" step="8" value="16" required> agents</label>
+        <button class="primary" id="send" disabled>Ask swarm <span aria-hidden="true">↑</span></button>
+      </div>
+    </form>
+    <div class="row small"><span>Read-only Polymarket data · No web browsing</span><button id="example">Use NVIDIA example</button></div>
+  </section>
+  <div id="error" role="alert" hidden></div>
+  <section id="reply" hidden>
+    <div class="row"><div class="eyebrow" id="label"></div><button id="again">Ask another question</button></div>
+    <h1 id="asked"></h1>
+    <div class="meta"><a id="contract" target="_blank" rel="noopener noreferrer"></a> <span id="when"></span></div>
+    <p id="context"></p>
+    <section id="activity" aria-live="polite">
+      <div class="row"><strong id="phase"></strong><span id="amount"></span></div>
+      <progress id="progress" max="1" value="0"></progress>
+      <p id="explain"></p>
+    </section>
+    <div id="result" hidden>
+      <section class="panel" aria-label="Final answer distribution">
+        <div class="row"><h2>Final answers</h2><span class="verified" id="verified"></span></div>
+        <div class="plot">
+          <div class="metric">
+            <p>Mean probability of YES</p>
+            <strong id="mean"></strong>
+            <div class="row"><span>Median estimate</span><b id="median"></b></div>
+            <div class="row"><span>Market midpoint</span><b id="mid"></b></div>
+            <div class="row"><span>Difference</span><b id="delta"></b></div>
+          </div>
+          <div class="chart">
+            <div id="tip" aria-live="polite">Agents by YES probability</div>
+            <div id="bars" role="group" aria-label="Number of forecasts per probability range"></div>
+            <div class="row ticks"><span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span></div>
+          </div>
+        </div>
+        <div class="share" id="split"></div>
+        <p id="limits">Agents share one model and market snapshot. Agreement alone cannot establish forecast accuracy.</p>
+        <details id="breakdown"><summary>Research activity</summary><div id="operations"></div></details>
+        <div id="render" hidden>
+          <p id="disclosure"></p>
+          <button id="summarize">Summarize with OpenRouter</button>
+          <p id="summary"></p>
+        </div>
+      </section>
+      <section id="boards">
+        <div class="row filters"><h2>Message boards</h2>
+          <div class="row">
+            <input id="find" type="search" maxlength="120" aria-label="Search boards" placeholder="Search posts or agent IDs">
+            <select id="type" aria-label="Filter message type"><option value="final_answer">Final answers</option><option value="research">Research</option><option value="">All public posts</option></select>
+          </div>
+        </div>
+        <table><thead><tr><th>Agent ID</th><th>Board</th><th>message_type</th><th>Message</th></tr></thead><tbody id="posts"></tbody></table>
+        <div class="row paging"><small id="matches"></small><div><button id="prev">Previous</button><button id="next">Next</button></div></div>
+      </section>
+    </div>
+  </section>
+</main>
+</body>
+</html>

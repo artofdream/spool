@@ -11,6 +11,7 @@ import httpx
 import yaml
 from aiohttp import web
 
+from .chat import ResearchChat
 from .data import MarketData, Unavailable
 from .forecast import execute, new_run
 from .harness import ROOT
@@ -83,7 +84,7 @@ class Demo:
                     "--parallel",
                     "3",
                     "--ctx-size",
-                    "6144",
+                    "12288",
                     "--threads",
                     "3",
                     "--threads-batch",
@@ -236,6 +237,7 @@ class Demo:
     def app(self):
         app = web.Application(middlewares=[errors], client_max_size=4096)
         app.cleanup_ctx.append(self.resources)
+        ResearchChat(self).attach(app)
         app.add_routes(
             [
                 web.get("/api/overview", self.overview),

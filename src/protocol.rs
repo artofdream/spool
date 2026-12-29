@@ -18,6 +18,8 @@ pub struct Policy {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Send {
+    #[serde(default)]
+    pub message_type: Option<String>,
     pub message: String,
     pub recipient_ids: Option<Vec<String>>,
     pub board: Option<String>,
@@ -25,6 +27,7 @@ pub struct Send {
 
 #[derive(Serialize)]
 pub struct Message {
+    message_type: String,
     id: usize,
     at: u64,
     sender: String,
@@ -76,6 +79,15 @@ impl<W: Write> Bus<W> {
         if body.message.trim().is_empty() || body.message.chars().count() > self.policy.max_chars {
             return Err("invalid message length".into());
         }
+        let message_type = body.message_type.unwrap_or_else(|| "message".to_owned());
+        if message_type.is_empty()
+            || message_type.len() > 48
+            || !message_type
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        {
+            return Err("invalid message type".into());
+        }
         // Resolve the entire address list before logging or delivering anything.
         let mut destinations = Vec::new();
         match (&body.board, &body.recipient_ids) {
@@ -94,6 +106,7 @@ impl<W: Write> Bus<W> {
 
         let i = self.log.len();
         let msg = Message {
+            message_type,
             id: i + 1,
             at: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -160,6 +173,7 @@ mod tests {
 
     fn private(ids: &[&str]) -> Send {
         Send {
+            message_type: None,
             message: "private".into(),
             recipient_ids: Some(ids.iter().map(|s| s.to_string()).collect()),
             board: None,
@@ -189,9 +203,23 @@ mod tests {
     }
 
     #[test]
+    fn invalid_types_do_not_consume_the_send_budget() {
+        let mut bus = fixture();
+        for kind in ["", "a b", "x\ny", &"x".repeat(49)] {
+            let mut body = private(&["b"]);
+            body.message_type = Some(kind.to_owned());
+            assert!(bus.send("a", body).is_err());
+        }
+        let first = bus.send("a", private(&["b"])).unwrap();
+        assert_eq!(first.id, 1);
+        assert_eq!(first.message_type, "message");
+    }
+
+    #[test]
     fn budget_cursor_and_log() {
         let mut bus = fixture();
         let board = |m: &str| Send {
+            message_type: Some("final_answer".into()),
             message: m.into(),
             recipient_ids: None,
             board: Some("research".into()),
@@ -205,6 +233,7 @@ mod tests {
         let window = bus.read("d", Some("research"), 0).unwrap();
         assert_eq!(window.len(), 2);
         assert_eq!(window[0].id, 2);
+        assert_eq!(window[0].message_type, "final_answer");
         assert_eq!(bus.read("c", Some("research"), 2).unwrap()[0].id, 3);
         assert_eq!(String::from_utf8(bus.writer).unwrap().lines().count(), 3);
     }

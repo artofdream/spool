@@ -139,10 +139,12 @@ class Harness:
         *,
         recipient_ids: list[str] | None = None,
         board: str | None = None,
+        message_type: str = "message",
     ):
         """Send to exactly one of a public board or a list of agent IDs."""
         if (
             not isinstance(message, str)
+            or not isinstance(message_type, str)
             or (
                 recipient_ids is not None
                 and (
@@ -158,6 +160,7 @@ class Harness:
             "send_message",
             body={
                 "message": message,
+                "message_type": message_type,
                 "board": board,
                 "recipient_ids": recipient_ids,
             },

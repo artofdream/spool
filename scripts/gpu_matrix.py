@@ -76,7 +76,7 @@ def ensure_socket_limit(replica_count, slots):
 
 
 @contextmanager
-def replicas(devices, model, directory, max_seqs, port):
+def replicas(devices, model, directory, max_seqs, port, *, context_length=2048):
     ensure_socket_limit(len(devices), max_seqs)
     # Avoid FlashInfer's SM90 GDN prefill hang under structured generation.
     # https://github.com/flashinfer-ai/flashinfer/issues/3986
@@ -106,7 +106,7 @@ def replicas(devices, model, directory, max_seqs, port):
                         "--dtype",
                         "bfloat16",
                         "--max-model-len",
-                        "2048",
+                        str(context_length),
                         "--language-model-only",
                         "--enable-prefix-caching",
                         "--gpu-memory-utilization",

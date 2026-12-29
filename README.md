@@ -26,6 +26,10 @@ spool/
 │   ├── harness.py         Harness, PolymarketHarness, @tool and swarm()
 │   ├── bridge.py          Shared MCP server for local clients
 │   ├── data.py            Read-only market data and offline replay
+│   ├── chat.py            Research chat and live progress
+│   ├── research.py        Tool selection, peer questions and final answers
+│   ├── board.py           Validated distributions and post search
+│   ├── renderer.py        Optional OpenRouter reader
 │   ├── forecast.py        Two rounds of forecasting with a message exchange
 │   ├── benchmark.py       Workload runner and population search
 │   └── __main__.py        Dashboard server
@@ -71,6 +75,14 @@ nova-317 → iris-208  No. Data Center revenue must exceed $125B.
 ![Six agents, private messages and a shared NVIDIA price chart](docs/dashboard.png)
 
 </details>
+
+## Ask a swarm to research a market
+
+Open [Research](http://127.0.0.1:3000/research) in the running demo. Try the NVIDIA question above or enter a question and a specific Polymarket stock contract URL. Add notes or source excerpts and click **Ask swarm**. The agents can read pasted text. Extra links are shared as text, with browsing disabled.
+
+Each agent reads the request, calls `list_friends`, selects a market tool and posts an initial estimate. It reads peer posts, chooses an author, messages that agent directly and reads the reply. Spool counts one `message_type="final_answer"` post per agent and shows the distribution, median and mean next to the market midpoint. Search a board by text or agent ID to compare initial and final reasons.
+
+The [research guide](docs/research.md) covers running 16 to 10,000 agents, comparing with a solo review, and optionally giving an OpenRouter model read-only access to board search and statistics.
 
 ## Extend a harness
 

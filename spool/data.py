@@ -244,6 +244,36 @@ class MarketData:
 
         return await self._cached("markets", 120, fetch)
 
+    async def from_link(self, link):
+        """Resolve a public event URL without ever requesting a caller-provided host."""
+        url = urlsplit(link.strip())
+        path = re.fullmatch(
+            r"/event/([a-z0-9-]{1,220})(?:/([a-z0-9-]{1,220}))?/?", url.path
+        )
+        if (
+            url.scheme != "https"
+            or url.netloc not in ("polymarket.com", "www.polymarket.com")
+            or not path
+        ):
+            raise ValueError("Use an HTTPS Polymarket event or market link.")
+        event_slug, slug = path.groups()
+        event = (await self._get(f"{GAMMA}/events/slug/{event_slug}")).json()
+        if event.get("slug") != event_slug:
+            raise Unavailable("Polymarket returned a different event.")
+        markets = event["markets"]
+        if not slug and len(markets) != 1:
+            raise ValueError(
+                "This event has several outcomes. Paste the link to one specific market."
+            )
+        for item in markets:
+            if not slug or item["slug"] == slug:
+                choice = contract(item, event)
+                if choice:
+                    return choice
+        raise Unavailable(
+            "Choose an active binary stock contract with a two-sided quote."
+        )
+
     async def verify(self, market):
         current = (await self._get(f"{GAMMA}/markets/{market['id']}")).json()
         if not active(current):
