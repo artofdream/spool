@@ -1,52 +1,54 @@
-# Spool launch film
+# One question for 109,000 agents
 
-[Watch the film](https://github.com/matt-quant-heads-io/spool/raw/refs/heads/main/media/spool.mp4) · [Poster](preview.jpg)
+[Watch the film](https://github.com/matt-quant-heads-io/spool/raw/refs/heads/main/media/spool.mp4) · [Poster](preview.jpg) · [Run data](nvidia.json) · [Hardware table](../bench/vast/360s/confirmed.csv)
 
-A 60-second silent H.264 film, 1920 × 1080 at 24 fps.
+This 20-second silent film follows a single Polymarket question. [Will NVIDIA (NVDA) Q4 Data Center revenue be above $125B?](https://polymarket.com/event/will-nvidia-nvda-q4-data-center-revenue-be-above/will-nvidia-nvda-q4-data-center-revenue-be-above-125b)
 
 | Time | Scene |
 |---|---|
-| 0–9 s | The [NVIDIA earnings question](https://polymarket.com/event/will-nvidia-nvda-q4-data-center-revenue-be-above/will-nvidia-nvda-q4-data-center-revenue-be-above-125b) enters the swarm. Temporary connections light up between agents. |
-| 9–19 s | Separate meshes show 50,167 Qwen3.5-9B agents and 109,925 Qwen3-0.6B agents on eight H200s. |
-| 19–26 s | The table compares three model sizes on one RTX PRO 6000 WS, one H100 SXM and eight H200s. |
-| 26–39 s | Iris reads Nova’s board post and privately asks if exactly $125B counts. These [scripted messages](../examples/earnings.py) travel through the Rust router. |
-| 39–46 s | A measured run with 10,000 Qwen3.5-2B agents produced 30,000 direct messages and 20,001 board messages. |
-| 46–51 s | One dot represents each final answer. Color groups the estimates above, at and below 50% YES. |
-| 51–56 s | The dots form the Spool symbol as the film shows the prorated machine cost. |
-| 56–60 s | Spool and the repository URL. |
+| 0–4 s | The NVIDIA question enters the mesh and lights up the first paths between agents. |
+| 4–7 s | The mesh shows one point per Qwen3-0.6B agent. The timer and cost cover all 109,000 agents. |
+| 7–12 s | A blue pulse carries a private question. The violet reply returns to Agent 07, whose YES estimate goes from 95% to 70%. The full run logged 327,000 direct messages and 218,001 board posts. |
+| 12–16 s | The points split according to whether agents raised, kept or lowered their estimates. |
+| 16–20 s | The film holds on the separate benchmark for three GPU configurations and three model sizes. |
 
 ## What the numbers measure
 
-**GPU comparison.** Each mesh draws one point per agent. Positions and moving links illustrate communication. Each [table entry](../bench/vast/360s/confirmed.csv) is a population that completed three consecutive runs. The bars compare hosts within each model column. The [capacity benchmark](../bench/vast/README.md) used a separate NVIDIA stock price contract and two model calls per agent per cycle.
+**The earnings run.** The [research harness](../spool/research.py) used a shared Polymarket snapshot from 29 December 2026 at 23:12:22 UTC. The YES bid was 47¢ and the ask was 53¢. The contract requires Q4 FY2027 Data Center revenue strictly above $125 billion. The agents could consult market prices, depth, history and settlement terms. They had no web search.
 
-**Earnings example.** The [research run](../docs/research.md) used a Polymarket snapshot from 29 December 2026 at 19:59:23 UTC. Its 46¢ YES bid and 53¢ ask gave a 49.5¢ midpoint. The same prices appear in the scripted exchange. The settlement rule requires Q4 FY2027 Data Center revenue strictly above $125 billion.
+The host ran eight RTX PRO 6000 Blackwell Workstation Edition GPUs with [Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B/tree/c1899de289a04d12100db370d81485cdf75e47ca) in BF16 on vLLM 0.22.1. The experiment called `discuss` directly with 109,000 agents, 512 slots per replica, 4,096 tokens of context and seed 102729. The chat protocol used five model calls per agent, with `control_run=False` to omit a separate solo comparison. See the [research guide](../docs/research.md) for smaller runs.
 
-Each agent sent a research post to a board, forwarded it privately to an agent on another board, asked a board author a question, received a reply and published a final answer. Some authors answered several questions. The three private message types each accounted for 10,000 sends. The boards held 10,000 initial posts, 10,000 final answers and one user request.
+**The exchange.** Two speech bubbles follow projected nodes on the rotating mesh. The dialogue paraphrases one sampled follow-up between agents on the same research board. The short agent IDs are aliases. The before-and-after estimates match the run. Positions and paths illustrate how the messages travel. The raw inbox logs stay private.
 
-The average YES estimate was 64.81%. All agents shared a model and the same market data. The distribution describes the swarm’s forecasts. Measuring accuracy requires a resolved outcome.
+**Traffic.** The protocol schedules one research post, one private forward to another board, one private follow-up and one final answer per agent. Each follow-up gets a private reply. The models choose which board authors to ask. The log contained 109,000 question and reply pairs involving 71,724 distinct authors. Each board post counts once, regardless of how many agents read it. The 218,001 board messages include the user’s original question.
 
-**Machine cost.** Four RTX PRO 6000 Blackwell Server Edition GPUs shared one host. The experiment took 206.66 seconds including the 10,000 solo reviews used for comparison, for 60,000 model calls in total. The host rate already covers all four GPUs.
+**Revisions.** Of the 109,000 paired estimates, 12,390 rose, 8,180 fell and 88,430 stayed the same. That gives 20,570 revisions (18.87%). Only two crossed from strictly above 50% to strictly below it. Changes to or from exactly 50% count as revisions but do not switch sides.
+
+The mean YES estimate went from 83.78% to 84.87%. All agents shared a model and a market snapshot. The change alone cannot establish whether the messages caused it or improved accuracy. In [nvidia.json](nvidia.json), the six columns of each `movement_by_final_bin` row correspond to final estimates of 0–50, 51–60, 61–70, 71–80, 81–90 and 91–100 percent. The renderer uses the row totals to size the three particle streams.
+
+**Machine cost.** The active timer covers router startup through validation of all final answers. The hourly rate includes the entire host and allocated disk. The cost shown is prorated from the measured runtime.
 
 ```text
-$6.9777778 per hour × 206.66 seconds ÷ 3,600 seconds per hour ≈ $0.40
+381.499 seconds × $13.433333 per hour ÷ 3,600 seconds per hour ≈ $1.42
 ```
 
-The estimate covers active experiment time. Setup, idle time and data transfers are excluded. The [recorded figures](nvidia.json) contain no individual messages or rental identifiers.
+Including the market fetch, board setup and writing results took 383.718 seconds ($1.43). The longer interval from rental start to confirmed release, including provisioning, vLLM startup, auditing and collection, cost an estimated $2.81. All figures exclude transfers.
+
+**Hardware comparison.** The closing [capacity benchmark](../bench/vast/README.md) used a different NVIDIA stock price contract and two model calls per agent. Each cell is an agent population that completed three consecutive runs. The bars compare hosts within each model column. The 109,925 figure belongs to that benchmark on eight H200s. The earnings run used 109,000 agents on eight RTX PRO 6000 workstations.
 
 ## Render locally
 
-From the repository root, prepare the [Python environment](../README.md#run-your-first-swarm) and install a C++17 compiler and FFmpeg with libx264. The render uses the committed aggregates and needs no GPU, network access or API keys. The full render replaces `media/spool.mp4`.
+The renderer uses [Geist](../web/geist-LICENSE.txt), a C++17 compiler and FFmpeg with libx264. It reads the two committed datasets and needs no model, GPU, API key or network connection after setup. From the repository root, run the following commands. The full render replaces `media/spool.mp4`.
 
 ```sh
 python -m pip install -r media/requirements.txt
-cargo build --locked
-python -m media.render --stills 3 7 11 16 23 30 37 43 48 54 59
+python -m media.render --stills 1 3.5 5 8.5 9.8 10.8 13.5 18
 python -m media.render
-ffmpeg -y -ss 11 -i media/spool.mp4 -frames:v 1 -vf scale=1280:720 -q:v 2 media/preview.jpg
+ffmpeg -y -ss 5 -i media/spool.mp4 -frames:v 1 -vf scale=1280:720 -q:v 2 media/preview.jpg
 ```
 
-[mesh.cpp](mesh.cpp) projects and shades the particles. [render.py](render.py) obtains the demo messages, typesets the scenes with [Geist](../web/geist-LICENSE.txt) and streams frames to FFmpeg. To inspect totals from a compatible local research run, use [aggregate.py](aggregate.py) with the entire host’s hourly rate. Keep the source logs private.
+[mesh.cpp](mesh.cpp) projects and shades the particles. [render.py](render.py) lays out each scene and streams the frames to FFmpeg. [aggregate.py](aggregate.py) computes anonymous counts from an existing local research run or its compact audit export. Keep the source logs private and supply the hourly rate for the entire host.
 
 ```sh
-python -m media.aggregate runs/nvidia-study --hourly-usd 6.977777777777778
+python -m media.aggregate runs/nvidia-study --hourly-usd 13.433333333333332
 ```

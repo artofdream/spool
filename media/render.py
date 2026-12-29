@@ -1,7 +1,6 @@
-"""Render Spool's silent launch film via the Rust demo, a CPU mesh and FFmpeg."""
+"""Render Spool's silent launch film with the recorded NVIDIA results and FFmpeg."""
 
 import argparse
-import asyncio
 import csv
 import ctypes
 import io
@@ -13,14 +12,12 @@ from functools import lru_cache
 from pathlib import Path
 
 from fontTools.ttLib import TTFont
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageColor, ImageDraw, ImageFont
 
-from examples.earnings import SNAPSHOT, conversation
-from spool.data import Replay
 from spool.harness import ROOT
 
 MEDIA = ROOT / "media"
-W, H, FPS, SECONDS = 1920, 1080, 24, 60
+W, H, FPS, SECONDS = 1920, 1080, 24, 20
 INK = "#11101e"
 VIOLET = "#6734df"
 CYAN = "#0469c7"
@@ -107,170 +104,6 @@ def brand(size):
     return im
 
 
-def metrics(row, color):
-    title, stats, equipment = layer(830, 330), layer(680, 150), layer(720, 68)
-    n = int(row["agents"])
-    text(title, (-1, 177), f"{n:,}", 194 if n < 100000 else 186, 590, tracking=-8.4)
-    text(
-        title,
-        (8, 280),
-        row["model"].split("/")[-1] + " agents",
-        60,
-        510,
-        color,
-        tracking=-1.5,
-    )
-    draw = ImageDraw.Draw(equipment)
-    draw.ellipse((2, 29, 18, 45), fill=color)
-    text(equipment, (37, 47), "Swarm benchmark    /    8 × H200", 31, 520, INK)
-    draw = ImageDraw.Draw(stats)
-    draw.line((3, 0, 575, 0), fill="#dadbe5", width=2)
-    for x, value, caption in [
-        (0, f"{n * 2:,}", "model calls per cycle"),
-        (337, f"{float(row['median_s']):.2f} s", "median of 3 runs"),
-    ]:
-        text(stats, (x, 73), value, 46, 565)
-        text(stats, (x, 119), caption, 28, 450, GREY)
-    return title, stats, equipment
-
-
-def prompt(data):
-    heading = layer(1110, 235)
-    text(heading, (0, 85), "Ask a question for the", 86, 580, tracking=-3.4)
-    text(heading, (0, 185), "swarm to research.", 86, 580, VIOLET, tracking=-3.4)
-    card = layer(956, 294)
-    draw = ImageDraw.Draw(card)
-    draw.rounded_rectangle(
-        (2, 2, 952, 290), radius=32, outline="#c6b2fc", width=3, fill="white"
-    )
-    text(
-        card,
-        (43, 72),
-        "POLYMARKET    /    NVDA    /    Q4 FY2027",
-        26,
-        620,
-        CYAN,
-        tracking=2,
-    )
-    question = data.market["question"]
-    split = question.index("revenue")
-    for i, line in enumerate([question[:split].rstrip(), question[split:]]):
-        text(card, (42, 158 + i * 64), line, 46, 545, tracking=-1.25)
-    draw.ellipse((830, 166, 914, 250), fill=VIOLET)
-    draw.line([(852, 208), (890, 208)], fill="white", width=6)
-    draw.line(
-        [(872, 188), (892, 208), (872, 228)], fill="white", width=6, joint="curve"
-    )
-    return heading, card
-
-
-def author(im, agent, x, y, color):
-    draw = ImageDraw.Draw(im)
-    draw.ellipse((x, y - 21, x + 15, y - 6), fill=color)
-    text(im, (x + 31, y), agent, 38, 630, color)
-
-
-def row(post, index, highlight=False):
-    im = layer(1704, 119)
-    draw = ImageDraw.Draw(im)
-    if highlight:
-        draw.rounded_rectangle(
-            (2, 1, 1701, 116), radius=19, fill="white", outline=VIOLET, width=3
-        )
-    else:
-        draw.line((0, 118, 1700, 118), fill="#e2e1ec", width=2)
-    text(im, (30, 72), "#" + post["board"], 37, 530, GREY)
-    author(im, post["sender"], 354, 72, [CYAN, "#007958", VIOLET][index])
-    text(im, (687, 72), post["message"], 40, 485, INK)
-    assert font(40, 485).getlength(post["message"]) < 989
-    return im
-
-
-def bubble(post, color):
-    im = layer(1300, 179)
-    draw = ImageDraw.Draw(im)
-    draw.rounded_rectangle(
-        (1, 1, 1297, 174), radius=29, fill="white", outline="#d7d9e7", width=3
-    )
-    draw.rounded_rectangle((2, 36, 10, 144), radius=4, fill=color)
-    author(im, post["sender"], 46, 66, color)
-    text(im, (46, 132), post["message"], 44, 510)
-    return im
-
-
-class Exchange:
-    """Move the selected board row into the private conversation."""
-
-    def __init__(self, data):
-        posts = asyncio.run(conversation(data=data))
-        *board, question, reply = posts
-        self.board = [row(p, i) for i, p in enumerate(board)]
-        self.highlight = row(board[-1], 2, True)
-        self.context = layer(780, 80)
-        text(
-            self.context,
-            (0, 48),
-            "POLYMARKET   /   NVDA     •     SCRIPTED DEMO",
-            26,
-            600,
-            GREY,
-            tracking=1.9,
-        )
-        self.header = layer(1704, 225)
-        text(self.header, (0, 78), "Message boards", 80, 590, tracking=-2.6)
-        draw = ImageDraw.Draw(self.header)
-        for x, label in [(30, "BOARD"), (354, "AGENT ID"), (687, "MESSAGE")]:
-            text(self.header, (x, 182), label, 28, 590, GREY, tracking=2)
-        draw.line((0, 215, 1703, 215), fill="#d5d6e3", width=2)
-        self.reader = layer(1520, 120)
-        author(self.reader, question["sender"], 13, 69, CYAN)
-        text(self.reader, (220, 69), "reads this post on #research", 39, 510, INK)
-        self.direct = layer(1704, 110)
-        text(self.direct, (0, 74), "Direct messages", 72, 590, tracking=-2.6)
-        author(self.direct, question["sender"], 1087, 63, CYAN)
-        author(self.direct, question["recipient_ids"][0], 1431, 63, VIOLET)
-        draw = ImageDraw.Draw(self.direct)
-        draw.line([(1303, 48), (1375, 48)], fill=VIOLET, width=4)
-        draw.line(
-            [(1359, 33), (1376, 48), (1359, 63)], fill=VIOLET, width=5, joint="curve"
-        )
-        self.messages = [bubble(question, CYAN), bubble(reply, VIOLET)]
-
-    def draw(self, out, t):
-        fade = window(t, 19.36, 34.89, 0.57)
-        switch = ease(t, 25.24, 26.28)
-        place(out, self.context, 1117, 78, fade)
-        place(out, self.header, 110, 224 - 240 * switch, fade * (1 - switch))
-        for i, entry in enumerate(self.board):
-            arrive = ease(t, 19.91 + i * 0.79, 20.45 + i * 0.79)
-            y = 440 + i * 120 + 40 * (1 - arrive)
-            if i < 2:
-                place(out, entry, 110, y - 338 * switch, arrive * fade * (1 - switch))
-            else:
-                select = ease(t, 22.48, 22.94)
-                place(out, entry, 110, y, arrive * fade * (1 - select))
-                place(out, self.highlight, 110, y - 326 * switch, select * fade)
-        read = window(t, 22.62, 25.56, 0.46)
-        if read:
-            draw = ImageDraw.Draw(out)
-            length = 70 * read
-            draw.line((472, 798, 472, 798 + length), fill=VIOLET, width=4)
-            draw.ellipse((464, 790 + length, 480, 806 + length), fill=VIOLET)
-            place(out, self.reader, 447, 866, read)
-        place(out, self.direct, 110, 202 + 30 * (1 - switch), switch * fade)
-        for index, start in enumerate([26.45, 29.84]):
-            appear = ease(t, start, start + 0.53)
-            x = 110 if index else 514
-            y = 516 + 207 * index
-            place(out, self.messages[index], x, y + 40 * (1 - appear), appear * fade)
-        if 28.44 < t < 29.86:
-            draw = ImageDraw.Draw(out)
-            for j in range(3):
-                x = 173 + 29 * j
-                y = 798 + 8 * math.sin(j * 1.7 - 10 * t)
-                draw.ellipse((x - 7, y - 7, x + 7, y + 7), fill=VIOLET)
-
-
 TEAL = "#007c68"
 LIGHT = "#dfe1ea"
 HOSTS = (
@@ -291,27 +124,375 @@ def stamp(label):
     return im
 
 
-def pulse_line(frame, x, y, length, color, progress):
+def pulse_line(frame, x, y, length, color, progress, opacity=1):
     if progress <= 0:
         return
     draw = ImageDraw.Draw(frame)
+    color = tuple(round(255 - (255 - v) * opacity) for v in ImageColor.getrgb(color))
     end = x + round(length * progress)
     draw.line((x, y, end, y), fill=color, width=5)
     if progress < 1:
         draw.ellipse((end - 7, y - 7, end + 7, y + 7), fill=color)
 
 
+def runtime(study):
+    minutes, seconds = divmod(study["seconds"], 60)
+    return f"{int(minutes)} min {seconds:.1f} s"
+
+
+def cost(study):
+    return f"${study['seconds'] * study['host_usd_per_hour'] / 3600:.2f}"
+
+
+def metrics(study):
+    title, stats, equipment = layer(815, 330), layer(715, 236), layer(748, 74)
+    text(title, (0, 177), f"{study['agents']:,}", 186, 595, tracking=-8.4)
+    text(
+        title,
+        (8, 276),
+        study["model"].split("/")[-1] + " agents",
+        61,
+        535,
+        VIOLET,
+        tracking=-1.75,
+    )
+    ImageDraw.Draw(equipment).ellipse((2, 29, 19, 46), fill=TEAL)
+    text(
+        equipment,
+        (38, 49),
+        f"Polymarket    /    {study['gpus']} × RTX PRO 6000 WS",
+        34,
+        525,
+    )
+    ImageDraw.Draw(stats).line((3, 0, 653, 0), fill=LIGHT, width=3)
+    for x, value, caption in [
+        (0, runtime(study), "Run time"),
+        (415, cost(study), "Machine cost"),
+    ]:
+        text(stats, (x, 78), value, 56, 610, tracking=-1.7)
+        text(stats, (x, 132), caption, 35, 470, GREY)
+    text(
+        stats,
+        (0, 208),
+        "Prorated host time, excluding setup and transfers.",
+        29,
+        460,
+        GREY,
+        tracking=-0.35,
+    )
+    return title, stats, equipment
+
+
+def prompt(question):
+    heading = layer(1110, 235)
+    text(heading, (0, 145), "Ask the", 110, 585, tracking=-4.6)
+    text(heading, (406, 145), "swarm.", 110, 585, VIOLET, tracking=-4.6)
+    card = layer(956, 294)
+    draw = ImageDraw.Draw(card)
+    draw.rounded_rectangle(
+        (2, 2, 952, 290), radius=32, outline="#c6b2fc", width=3, fill="white"
+    )
+    text(
+        card,
+        (43, 72),
+        "POLYMARKET    /    NVDA    /    Q4 FY2027",
+        26,
+        620,
+        CYAN,
+        tracking=2,
+    )
+    split = question.index("revenue")
+    for i, line in enumerate([question[:split].rstrip(), question[split:]]):
+        text(card, (42, 158 + i * 64), line, 46, 545, tracking=-1.25)
+    draw.ellipse((830, 166, 914, 250), fill=VIOLET)
+    draw.line([(852, 208), (890, 208)], fill="white", width=6)
+    draw.line(
+        [(872, 188), (892, 208), (872, 228)], fill="white", width=6, joint="curve"
+    )
+    return heading, card
+
+
+def author(im, agent, x, y, color):
+    ImageDraw.Draw(im).ellipse((x, y - 21, x + 16, y - 5), fill=color)
+    text(im, (x + 34, y), agent, 40, 620, color)
+
+
+def bubble(agent, message, color, width, tail, above):
+    """Speech bubble whose tip is pinned to a projected agent."""
+    im = layer(width, 212)
+    y = 0 if above else 48
+    draw = ImageDraw.Draw(im)
+    draw.rounded_rectangle(
+        (3, y + 3, width - 4, y + 160), radius=31, fill="white", outline=color, width=4
+    )
+    base = y + 158 if above else y + 5
+    point = 205 if above else 6
+    draw.polygon([(tail - 33, base), (tail, point), (tail + 32, base)], fill="white")
+    draw.line(
+        [(tail - 34, base), (tail, point), (tail + 32, base)],
+        fill=color,
+        width=5,
+        joint="curve",
+    )
+    author(im, agent, 43, y + 63, color)
+    text(im, (43, y + 123), message, 45, 535, tracking=-0.7)
+    return im
+
+
+def connect(out, endpoints, t, fade):
+    # Send a blue pulse along one bow and a violet reply along the other.
+    ax, ay, bx, by = endpoints
+    origin = (799, 345)
+    ax, ay, bx, by = ax - 799, ay - 345, bx - 799, by - 345
+    im = layer(1100, 425)
+    draw = ImageDraw.Draw(im)
+
+    def route(u, side):
+        return ax + (bx - ax) * u, ay + (by - ay) * u + side * 86 * math.sin(
+            math.pi * u
+        )
+
+    def disk(p, r, fill, stroke=None, width=1):
+        x, y = p
+        draw.ellipse(
+            (x - r, y - r, x + r, y + r), fill=fill, outline=stroke, width=width
+        )
+
+    for side, color, begin, end in [(-1, CYAN, 7.98, 8.91), (1, VIOLET, 9.28, 10.32)]:
+        phase = ease(t, begin, end)
+        if not phase:
+            continue
+        reverse = side == 1
+
+        def pos(u, side=side, reverse=reverse):
+            return route(1 - u if reverse else u, side)
+
+        path = [pos(phase * i / 100) for i in range(101)]
+        for w, tint in [(29, 44), (19, 93), (10, 248)]:
+            draw.line(
+                path, fill=(*ImageColor.getrgb(color), tint), width=w, joint="curve"
+            )
+        draw.line(path, fill="white", width=3, joint="curve")
+        if phase < 1:
+            for i in range(12):
+                u = max(0, phase - 0.011 * (12 - i))
+                disk(pos(u), 3 + 0.55 * i, color)
+            disk(pos(phase), 24, (*ImageColor.getrgb(color), 84))
+            disk(pos(phase), 16, color)
+            disk(pos(phase), 9, "white")
+        if phase > 0.60:
+            x, y = pos(0.56)
+            u, v = pos(0.54)
+            angle = math.atan2(y - v, x - u)
+            arrow = [
+                (x - 23 * math.cos(angle - 0.65), y - 23 * math.sin(angle - 0.65)),
+                (x, y),
+                (x - 23 * math.cos(angle + 0.65), y - 23 * math.sin(angle + 0.65)),
+            ]
+            draw.line(arrow, fill="white", width=15, joint="curve")
+            draw.line(arrow, fill=color, width=8, joint="curve")
+    for p, c, time in [((ax, ay), CYAN, 10.31), ((bx, by), VIOLET, 8.90)]:
+        pulse = ease(t, time - 0.1, time + 0.43)
+        if 0 < pulse < 1:
+            disk(
+                p,
+                25 + 62 * pulse,
+                None,
+                (*ImageColor.getrgb(c), round(255 * (1 - pulse))),
+                5,
+            )
+        disk(p, 40, (*ImageColor.getrgb(c), 55))
+        disk(p, 27, "white", c, 4)
+        disk(p, 18, c)
+        disk(p, 7, "white")
+    place(out, im, *origin, fade)
+
+
+class Traffic:
+    """Keep the two agents on the rotating mesh while the message totals appear."""
+
+    def __init__(self, study):
+        counts = study["messages"]
+        self.total = layer(806, 282)
+        text(
+            self.total,
+            (6, 42),
+            f"{study['boards']:,} research boards",
+            41,
+            520,
+            GREY,
+            tracking=-0.8,
+        )
+        text(self.total, (0, 193), f"{sum(counts.values()):,}", 156, 610, tracking=-6.5)
+        text(self.total, (7, 270), "messages", 72, 555, VIOLET, tracking=-2.6)
+        self.items = []
+        for color, label, keys in [
+            (VIOLET, "direct messages", ("relay", "question", "reply")),
+            (CYAN, "board posts", ("research_request", "research", "final_answer")),
+        ]:
+            row = layer(744, 105)
+            qty = sum(counts[k] for k in keys)
+            text(row, (0, 80), f"{qty:,}", 67, 610, color, tracking=-2.9)
+            text(row, (306, 77), label, 43, 490, tracking=-0.95)
+            self.items.append(row)
+        self.questions = [
+            (
+                bubble(
+                    "Agent 07", "What if the bid is uncertain?", CYAN, 793, 184, True
+                ),
+                184,
+                239,
+                7.54,
+            ),
+            (
+                bubble("Agent 01", "I’d still say 70% YES.", VIOLET, 672, 432, False),
+                432,
+                -30,
+                8.91,
+            ),
+        ]
+        self.caption = layer(745, 81)
+        text(self.caption, (3, 54), "Paraphrased exchange", 32, 475, GREY)
+        self.revision = layer(813, 111)
+        text(self.revision, (4, 73), "Agent 07", 43, 530, tracking=-1.0)
+        text(self.revision, (256, 76), "95%", 56, 565, GREY, tracking=-2.1)
+        draw = ImageDraw.Draw(self.revision)
+        draw.line((399, 55, 479, 55), fill=VIOLET, width=5)
+        draw.line(
+            [(463, 39), (480, 55), (463, 71)], fill=VIOLET, width=5, joint="curve"
+        )
+        text(self.revision, (513, 77), "70%", 62, 620, VIOLET, tracking=-2.3)
+        ImageDraw.Draw(self.revision).line((1, 2, 697, 2), fill=LIGHT, width=2)
+
+    def draw(self, out, t, endpoints):
+        fade = window(t, 7.33, 11.57, 0.2)
+        place(out, self.total, 103, 208 + 19 * (1 - fade), fade)
+        for i, row in enumerate(self.items):
+            p = ease(t, 7.43 + i * 0.11, 7.72 + i * 0.11)
+            place(out, row, 111, 551 + 103 * i + 18 * (1 - p), p * fade)
+        pulse_line(out, 112, 535, 690, VIOLET, ease(t, 7.40, 7.84), fade)
+        connect(out, endpoints, t, fade * ease(t, 7.33, 7.63))
+        for i, (im, tail, dy, start) in enumerate(self.questions):
+            p = ease(t, start, start + 0.25)
+            if p:
+                anchored = im
+                scale = (
+                    0.74
+                    + 0.26 * p
+                    + 0.035 * window(t, start + 0.11, start + 0.36, 0.12)
+                )
+                if abs(scale - 1) > 0.001:
+                    anchored = im.resize(
+                        (round(scale * im.width), round(scale * im.height)),
+                        Image.Resampling.BICUBIC,
+                    )
+                x, y = endpoints[2 * i], endpoints[2 * i + 1]
+                place(out, anchored, x - scale * tail, y - scale * dy, p * fade)
+        p = ease(t, 10.21, 10.48)
+        place(out, self.revision, 111, 795 + 12 * (1 - p), p * fade)
+        place(out, self.caption, 111, 905, fade)
+
+
+class Revisions:
+    def __init__(self, data):
+        n = data["agents"]
+        counts = data["movement_by_final_bin"]
+        groups = [sum(counts[k]) for k in ("raised", "unchanged", "lowered")]
+        if (
+            sum(groups) != n
+            or data["control"]
+            or data["calls"] != 5 * n
+            or data["gpu_name"] != "NVIDIA RTX PRO 6000 Blackwell Workstation Edition"
+        ):
+            raise ValueError(
+                "Expected the five-call NVIDIA chat on RTX PRO 6000 workstations"
+            )
+        self.groups = (ctypes.c_int * 3)(*groups)
+        raised, unchanged, lowered = groups
+        total = raised + lowered
+        self.tag = stamp(f"NVDA   /   {n:,} FINAL ANSWERS")
+        self.change = layer(786, 508)
+        text(
+            self.change,
+            (5, 56),
+            f"{total / n:.2%} of the swarm",
+            44,
+            520,
+            GREY,
+            tracking=-0.7,
+        )
+        text(self.change, (0, 249), f"{total:,}", 181, 605, VIOLET, tracking=-8.1)
+        text(self.change, (4, 338), "agents revised their", 62, 540, tracking=-1.9)
+        text(self.change, (4, 407), "YES probability.", 62, 540, tracking=-1.9)
+        text(
+            self.change,
+            (6, 490),
+            f"Only {data['crossed_50']} crossed the 50% line.",
+            42,
+            520,
+            GREY,
+            tracking=-0.9,
+        )
+        self.mean = layer(742, 194)
+        ImageDraw.Draw(self.mean).line((3, 2, 645, 2), fill=LIGHT, width=3)
+        text(self.mean, (5, 61), "Mean YES estimate", 37, 495, GREY)
+        text(
+            self.mean,
+            (0, 151),
+            f"{data['initial_mean_pct']:.2f}%",
+            72,
+            555,
+            INK,
+            tracking=-2.9,
+        )
+        draw = ImageDraw.Draw(self.mean)
+        draw.line((304, 125, 389, 125), fill=VIOLET, width=6)
+        draw.line(
+            [(369, 106), (390, 125), (369, 144)], fill=VIOLET, width=6, joint="curve"
+        )
+        text(
+            self.mean,
+            (426, 151),
+            f"{data['mean_yes_pct']:.2f}%",
+            72,
+            620,
+            VIOLET,
+            tracking=-2.9,
+        )
+        self.directions = []
+        for count, lab, col in [
+            (raised, "Higher", VIOLET),
+            (unchanged, "Unchanged", GREY),
+            (lowered, "Lower", CYAN),
+        ]:
+            im = layer(368, 158)
+            text(im, (0, 76), f"{count:,}", 73, 615, col, tracking=-3.2)
+            text(im, (5, 138), lab, 42, 510, INK, tracking=-0.8)
+            self.directions.append(im)
+
+    def draw(self, out, t):
+        fade = window(t, 11.57, 15.79, 0.25)
+        place(out, self.tag, 773, 78, fade)
+        place(out, self.change, 106, 208 + 22 * (1 - fade), fade)
+        for i, item in enumerate(self.directions):
+            when = 11.88 + 0.06 * i
+            p = ease(t, when, when + 0.23)
+            place(out, item, 1521 + 20 * (1 - p), 240 + i * 251, p * fade)
+        p = ease(t, 11.98, 12.3)
+        place(out, self.mean, 106, 752 + 19 * (1 - p), p * fade)
+
+
 class Comparison:
     """Three measured populations per host, using the same CSV as the README."""
 
     def __init__(self, rows):
-        self.tag = stamp("GPU BENCHMARK     /     THREE RUNS PER CONFIGURATION")
+        self.tag = stamp("github.com/matt-quant-heads-io/spool")
         self.title = layer(1710, 155)
-        text(self.title, (0, 72), "Swarm size by GPU host", 84, 590, tracking=-3)
+        text(self.title, (0, 72), "Swarm size by GPU and model", 84, 590, tracking=-3)
         text(
             self.title,
             (3, 137),
-            "Each agent made two model calls per run.",
+            "Separate benchmark   /   Two model calls per agent   /   Three runs per setup",
             38,
             460,
             GREY,
@@ -349,13 +530,13 @@ class Comparison:
             self.bars.append(bars)
 
     def draw(self, out, t):
-        fade = window(t, 19.39, 25.96, 0.48)
+        fade = ease(t, 15.73, 15.95)
         place(out, self.tag, 773, 78, fade)
         place(out, self.title, 110, 220 + 27 * (1 - fade), fade)
         place(out, self.head, 110, 411, fade)
         for index, row in enumerate(self.hosts):
-            start = 19.69 + index * 0.27
-            appear = ease(t, start, start + 0.48)
+            start = 15.76 + index * 0.055
+            appear = ease(t, start, start + 0.24)
             y = 510 + 154 * index + 27 * (1 - appear)
             place(out, row, 110, y, fade * appear)
             for x, length, color in self.bars[index]:
@@ -365,205 +546,9 @@ class Comparison:
                     round(y + 113),
                     length,
                     color,
-                    fade * ease(t, start + 0.24, start + 1.1),
+                    ease(t, start + 0.08, start + 0.55),
+                    fade,
                 )
-
-
-def traffic_column(counts, label, color, entries, note):
-    width = 793
-    im = layer(width, 188)
-    n = sum(counts[k] for k, _ in entries)
-    text(im, (0, 102), f"{n:,}", 112, 610, color, tracking=-5)
-    text(im, (0, 170), label, 45, 565, INK, tracking=-1)
-    items = []
-    for key, description in entries:
-        item = layer(width, 94)
-        text(item, (0, 63), description, 39, 460)
-        right(item, width - 3, 63, f"{counts[key]:,}", 44, 595, color)
-        ImageDraw.Draw(item).line((0, 92, width - 3, 92), fill=LIGHT, width=2)
-        items.append(item)
-    footer = layer(width, 74)
-    text(footer, (0, 55), note, 33, 490, GREY)
-    return im, items, footer
-
-
-class Research:
-    """Visualize a single recorded run. Only aggregates ship with the film."""
-
-    def __init__(self, data):
-        self.split = (data["above_50"], data["at_50"], data["below_50"])
-        if sum(self.split) != data["agents"] or data["agents"] != 10_000:
-            raise ValueError("Expected a 100 × 100 grid of final answers")
-        counts = data["messages"]
-        model = data["model"].split("/")[-1]
-        self.tag = stamp(
-            f"POLYMARKET    /    NVDA    •    {model}    /    MEASURED RUN"
-        )
-        self.head = layer(1710, 120)
-        text(
-            self.head,
-            (0, 85),
-            f"{data['agents']:,} agents, {sum(counts.values()):,} messages",
-            85,
-            595,
-            tracking=-3.5,
-        )
-        self.columns = [
-            traffic_column(
-                counts,
-                "Direct messages",
-                VIOLET,
-                (
-                    ("relay", "Cross-board forwards"),
-                    ("question", "Follow-up questions"),
-                    ("reply", "Replies"),
-                ),
-                f"{data['authors_asked']:,} agents received a follow-up.",
-            ),
-            traffic_column(
-                counts,
-                "Board messages",
-                CYAN,
-                (
-                    ("research_request", "User question"),
-                    ("research", "Research posts"),
-                    ("final_answer", "Final answers"),
-                ),
-                f"{data['boards']:,} research boards with 8 agents each.",
-            ),
-        ]
-        self.forecast = layer(960, 662)
-        text(
-            self.forecast,
-            (0, 49),
-            "Q4 Data Center revenue above $125B?",
-            43,
-            560,
-            INK,
-            tracking=-1.12,
-        )
-        text(
-            self.forecast,
-            (-4, 247),
-            f"{data['mean_yes_pct']:.2f}%",
-            165,
-            585,
-            VIOLET,
-            tracking=-7.8,
-        )
-        text(self.forecast, (3, 326), "Mean YES estimate", 57, 535, tracking=-1.2)
-        text(
-            self.forecast,
-            (4, 402),
-            f"Market midpoint   {data['quote']['yes']:.1%}",
-            41,
-            490,
-            GREY,
-            tracking=-0.5,
-        )
-        self.key = []
-        for n, desc, color in zip(
-            self.split,
-            ("above 50%", "at 50%", "below 50%"),
-            (VIOLET, "#9fa8bf", CYAN),
-            strict=True,
-        ):
-            item = layer(776, 73)
-            ImageDraw.Draw(item).ellipse((5, 25, 28, 48), fill=color)
-            text(item, (52, 51), f"{n:,}", 43, 620)
-            text(item, (198, 51), desc, 39, 460, GREY)
-            self.key.append(item)
-        self.grid_label = layer(780, 80)
-        text(
-            self.grid_label,
-            (390, 52),
-            "One dot per final answer",
-            33,
-            510,
-            GREY,
-            center=True,
-        )
-        cost = data["seconds"] * data["host_usd_per_hour"] / 3600
-        self.cost = layer(913, 443)
-        text(
-            self.cost,
-            (6, 54),
-            f"{model}   •   {data['gpus']} × RTX PRO 6000 Server",
-            36,
-            535,
-            GREY,
-            tracking=-0.65,
-        )
-        text(self.cost, (-2, 276), f"${cost:.2f}", 220, 605, INK, tracking=-9.8)
-        text(
-            self.cost,
-            (5, 371),
-            f"for {data['agents']:,} agents",
-            72,
-            560,
-            VIOLET,
-            tracking=-2.4,
-        )
-        self.usage = layer(954, 255)
-        ImageDraw.Draw(self.usage).line((3, 0, 757, 0), fill=LIGHT, width=3)
-        text(
-            self.usage,
-            (3, 73),
-            f"{data['calls']:,} model calls in {data['seconds']:.2f} seconds",
-            42,
-            550,
-            tracking=-1.1,
-        )
-        text(
-            self.usage,
-            (4, 144),
-            f"Machine time prorated at ${data['host_usd_per_hour']:.2f}/hour",
-            36,
-            480,
-            GREY,
-            tracking=-0.5,
-        )
-        text(
-            self.usage,
-            (4, 202),
-            "Excludes setup, idle time and transfers.",
-            31,
-            455,
-            GREY,
-        )
-
-    def draw(self, out, t):
-        place(out, self.tag, 773, 78, window(t, 38.62, 50.65, 0.45))
-        if t < 46:
-            fade = window(t, 38.62, 45.85, 0.47)
-            place(out, self.head, 110, 211 + 32 * (1 - fade), fade)
-            for i, (hero, items, footer) in enumerate(self.columns):
-                start = 38.91 + 0.34 * i
-                appear = ease(t, start, start + 0.50)
-                x = 111 + 906 * i
-                color = [VIOLET, CYAN][i]
-                place(out, hero, x, 356 + 32 * (1 - appear), fade * appear)
-                pulse_line(
-                    out, x, 564, 790, color, fade * ease(t, start + 0.23, start + 0.95)
-                )
-                for j, item in enumerate(items):
-                    when = start + 0.43 + 0.21 * j
-                    p = ease(t, when, when + 0.39)
-                    place(out, item, x, 578 + 95 * j + 15 * (1 - p), fade * p)
-                p = ease(t, start + 1.25, start + 1.7)
-                place(out, footer, x, 876 + 15 * (1 - p), fade * p)
-        if 45.75 < t < 51.22:
-            fade = window(t, 45.76, 51.03, 0.45)
-            place(out, self.forecast, 109, 234 + 30 * (1 - fade), fade)
-            for i, item in enumerate(self.key):
-                p = ease(t, 46.00 + 0.21 * i, 46.50 + 0.21 * i)
-                place(out, item, 109, 693 + i * 70 + 16 * (1 - p), fade * p)
-            place(out, self.grid_label, 1043, 931, window(t, 46.28, 50.63, 0.4))
-        if t > 50.95:
-            fade = window(t, 50.96, 56.42, 0.5)
-            place(out, self.cost, 108, 238 + 30 * (1 - fade), fade)
-            fade = window(t, 51.31, 56.42, 0.5)
-            place(out, self.usage, 111, 656 + 23 * (1 - fade), fade)
 
 
 class Film:
@@ -589,16 +574,14 @@ class Film:
         self.study.argtypes = [
             ctypes.c_void_p,
             ctypes.c_float,
-            ctypes.c_int,
-            ctypes.c_int,
-            ctypes.c_int,
+            ctypes.POINTER(ctypes.c_int),
         ]
         self.render.restype = None
         self.render.argtypes = [
             ctypes.c_void_p,
             ctypes.c_float,
             ctypes.c_int,
-            ctypes.c_bool,
+            ctypes.POINTER(ctypes.c_float),
         ]
         self.rgb = ctypes.create_string_buffer(W * H * 3)
         with (ROOT / "bench/vast/360s/confirmed.csv").open() as fp:
@@ -609,71 +592,31 @@ class Film:
             (row["hardware"], row["model"].split("-")[-1]): row for row in results
         }
         self.comparison = Comparison(benchmarks)
-        self.rows = {key: benchmarks["8xh200", key] for key, _ in MODELS}
         study = json.loads((MEDIA / "nvidia.json").read_text())
-        self.research = Research(study)
-        self.stats = {
-            key: metrics(self.rows[key], color)
-            for key, color in [("9B", VIOLET), ("0.6B", CYAN)]
-        }
+        self.revisions = Revisions(study)
+        self.population = study["agents"]
+        self.stats = metrics(study)
         self.brand = brand(76)
-        self.closing = brand(170)
-        self.tagline = layer(W, 96)
-        text(
-            self.tagline,
-            (960, 60),
-            "Open-source messaging for AI agents",
-            49,
-            480,
-            INK,
-            center=True,
-        )
-        self.url = layer(W, 90)
-        text(
-            self.url,
-            (960, 49),
-            "github.com/matt-quant-heads-io/spool",
-            37,
-            510,
-            VIOLET,
-            center=True,
-        )
-        demo = Replay(SNAPSHOT)
-        if study["quote"]["market_id"] != demo.market["id"]:
-            raise ValueError(
-                "Research run and scripted demo must use the same contract"
-            )
-        # Use the price at the time of the research run in the scripted board.
-        demo.snapshot = study["quote"]
-        self.heading, self.card = prompt(demo)
-        self.exchange = Exchange(demo)
+        self.heading, self.card = prompt(study["question"])
+        self.traffic = Traffic(study)
+        self.endpoints = (ctypes.c_float * 4)()
 
     def frame(self, t):
-        # The two benchmark surfaces retain their own camera clock. Resume
-        # the closing camera move once the example has dissolved to white.
-        closing = t - 21.78
-        name = "0.6B" if 14.28 <= t < 19.75 else "9B"
-        if t < 19.75 or closing >= 34.82:
-            self.render(
-                self.rgb,
-                t if t < 19.75 else closing,
-                int(self.rows[name]["agents"]),
-                name == "0.6B",
-            )
+        if t < 11.56:
+            self.render(self.rgb, t, self.population, self.endpoints)
             out = Image.frombytes("RGB", (W, H), self.rgb.raw)
-        elif 45.8 <= t < 56.6:
-            self.study(self.rgb, t - 45.8, *self.research.split)
+        elif t < 15.8:
+            self.study(self.rgb, t - 11.56, self.revisions.groups)
             out = Image.frombytes("RGB", (W, H), self.rgb.raw)
         else:
             out = Image.new("RGB", (W, H), "white")
-        place(out, self.brand, 100, 79, 1 - ease(t, 55.98, 56.50))
-        if t < 5.8:
-            place(out, self.heading, 107, 234, 1 - ease(t, 4.13, 4.77))
-            appear = ease(t, 0.8, 1.48)
-            send = ease(t, 4.33, 5.69)
-            if appear and send < 1:
+        place(out, self.brand, 100, 79)
+        if t < 3.10:
+            place(out, self.heading, 107, 264, 1 - ease(t, 2.23, 2.61))
+            send = ease(t, 2.40, 3.08)
+            if send < 1:
                 x = 110 + (960 - 110 - 478) * send
-                y = 529 + 37 * (1 - appear) - 136 * send
+                y = 483 - 90 * send
                 scale = 1 - 0.965 * send
                 card = self.card
                 if send:
@@ -681,40 +624,26 @@ class Film:
                         (round(956 * scale), round(294 * scale)),
                         Image.Resampling.BICUBIC,
                     )
-                place(out, card, x + 478 * (1 - scale), y + 147 * (1 - scale), appear)
-                if 3.65 < t < 4.48:
-                    press = window(t, 3.65, 4.46, 0.31)
-                    arc = ImageDraw.Draw(out)
-                    radius = round(40 + 16 * press)
-                    arc.ellipse(
-                        (983 - radius, 737 - radius, 983 + radius, 737 + radius),
-                        outline=VIOLET,
-                        width=3,
+                place(out, card, x + 478 * (1 - scale), y + 147 * (1 - scale))
+                if 1.96 < t < 2.42:
+                    press = window(t, 1.96, 2.42, 0.19)
+                    r = round(40 + 16 * press)
+                    ImageDraw.Draw(out).ellipse(
+                        (983 - r, 691 - r, 983 + r, 691 + r), outline=VIOLET, width=3
                     )
-        if 8.91 <= t < 19.75:
-            title, stats, equip = self.stats[name]
-            start, stop = (14.28, 19.49) if name == "0.6B" else (8.91, 14.19)
-            fade = window(t, start, stop, 0.61)
-            place(out, equip, 114, 263, fade)
-            place(out, title, 102, 336 + 50 * (1 - fade), fade)
-            fade = window(t, start + 0.35, stop - 0.15, 0.61)
-            place(out, stats, 115, 685 + 30 * (1 - fade), fade)
-        if 19.39 <= t <= 25.96:
+        if 3.77 <= t < 7.38:
+            title, stats, equip = self.stats
+            p = window(t, 3.77, 7.36, 0.26)
+            place(out, equip, 111, 244, p)
+            place(out, title, 103, 323 + 31 * (1 - p), p)
+            p = window(t, 3.94, 7.35, 0.23)
+            place(out, stats, 111, 671 + 19 * (1 - p), p)
+        if 7.33 <= t < 11.56:
+            self.traffic.draw(out, t, self.endpoints)
+        if 11.56 <= t < 15.80:
+            self.revisions.draw(out, t)
+        if t >= 15.73:
             self.comparison.draw(out, t)
-        if 25.85 <= t <= 38.69:
-            self.exchange.draw(
-                out, 19.36 + (t - 25.85) * (34.89 - 19.36) / (38.69 - 25.85)
-            )
-        if 38.62 <= t <= 56.42:
-            self.research.draw(out, t)
-        if closing > 34.7:
-            for im, y, start in [
-                (self.closing, 353, 34.8),
-                (self.tagline, 535, 35.05),
-                (self.url, 650, 35.38),
-            ]:
-                fade = ease(closing, start, start + 0.72)
-                place(out, im, (W - im.width) / 2, y + 50 * (1 - fade), fade)
         return out
 
 

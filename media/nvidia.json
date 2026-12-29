@@ -1,32 +1,61 @@
 {
+  "question": "Will NVIDIA (NVDA) Q4 Data Center revenue be above $125B?",
   "quote": {
     "market_id": "7360130",
-    "as_of": 1798574363687,
-    "bid": 0.46,
+    "as_of": 1798585942256,
+    "bid": 0.47,
     "ask": 0.53,
-    "yes": 0.495,
-    "no": 0.505
+    "yes": 0.5,
+    "no": 0.5
   },
-  "model": "Qwen/Qwen3.5-2B",
-  "agents": 10000,
-  "boards": 1250,
-  "authors_asked": 6228,
+  "model": "Qwen/Qwen3-0.6B",
+  "agents": 109000,
+  "boards": 13625,
+  "authors_asked": 71724,
   "messages": {
-    "final_answer": 10000,
-    "question": 10000,
-    "relay": 10000,
-    "reply": 10000,
-    "research": 10000,
+    "final_answer": 109000,
+    "question": 109000,
+    "relay": 109000,
+    "reply": 109000,
+    "research": 109000,
     "research_request": 1
   },
-  "mean_yes_pct": 64.8129,
-  "above_50": 7305,
-  "at_50": 1588,
-  "below_50": 1107,
-  "calls": 60000,
-  "control": true,
-  "gpus": 4,
-  "gpu_name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
-  "seconds": 206.66,
-  "host_usd_per_hour": 6.977777777777778
+  "initial_mean_pct": 83.77880733944954,
+  "crossed_50": 2,
+  "movement_by_final_bin": {
+    "raised": [
+      0,
+      0,
+      692,
+      731,
+      2193,
+      8774
+    ],
+    "unchanged": [
+      421,
+      139,
+      25505,
+      9335,
+      18619,
+      34411
+    ],
+    "lowered": [
+      80,
+      20,
+      3876,
+      551,
+      2603,
+      1050
+    ]
+  },
+  "mean_yes_pct": 84.86980733944954,
+  "above_50": 108499,
+  "at_50": 499,
+  "below_50": 2,
+  "calls": 545000,
+  "control": false,
+  "gpus": 8,
+  "gpu_name": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
+  "seconds": 381.499,
+  "host_usd_per_hour": 13.433333333333332
 }

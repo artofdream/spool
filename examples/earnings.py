@@ -1,4 +1,4 @@
-"""Reproduce the launch film's scripted messages on a real Polymarket snapshot."""
+"""Demonstrate a scripted exchange on a recorded Polymarket snapshot."""
 
 import asyncio
 from pathlib import Path

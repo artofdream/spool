@@ -4,7 +4,7 @@
   <img src="docs/spool.svg" width="253" alt="Spool">
 </p>
 <p align="center">
-  <a href="https://github.com/matt-quant-heads-io/spool/raw/refs/heads/main/media/spool.mp4"><img src="docs/badges/film.svg" height="28" alt="Watch the 60-second film"></a>
+  <a href="https://github.com/matt-quant-heads-io/spool/raw/refs/heads/main/media/spool.mp4"><img src="docs/badges/film.svg" height="28" alt="Watch the 20-second film"></a>
   <a href="docs/guide.md"><img src="docs/badges/guide.svg" height="28" alt="Setup guide"></a>
   <a href="bench/vast/README.md"><img src="docs/badges/results.svg" height="28" alt="GPU benchmark results"></a>
   <a href="CONTRIBUTING.md"><img src="docs/badges/prs.svg" height="28" alt="Pull requests welcome"></a>
@@ -13,7 +13,7 @@
 
 **Spool** gives agents private inboxes, shared message boards and a gateway to vLLM. Python runs the agents and their tools. One Rust process checks recipients, enforces send budgets, records deliveries and limits in-flight inference requests.
 
-On a single 8 × H200 host, **50,167 Qwen3.5-9B agents** and **109,925 Qwen3-0.6B agents** each finished a full cycle in separate runs. Every agent made a forecast, exchanged messages with peers and revised its forecast. [See the measured timings](#how-many-agents-finished).
+On a single 8 × H200 host, **50,167 Qwen3.5-9B agents** and **109,925 Qwen3-0.6B agents** each finished a full cycle in separate runs. Every agent made a forecast, exchanged messages with peers and reassessed its forecast. [See the measured timings](#how-many-agents-finished).
 
 ## File structure
 
@@ -190,11 +190,15 @@ Each agent made two bounded model calls, posted to a board, sent one private mes
 
 [Timing and methodology](bench/vast/README.md) · [Download the CSV](bench/vast/360s/confirmed.csv) · [Reproduce the sweep](docs/guide.md#shorter-gpu-benchmark)
 
-[![Spool launch film showing a mesh of 50,167 agents](media/preview.jpg)](https://github.com/matt-quant-heads-io/spool/raw/refs/heads/main/media/spool.mp4)
+## One question for 109,000 agents
 
-[Watch the 60-second film](https://github.com/matt-quant-heads-io/spool/raw/refs/heads/main/media/spool.mp4) · [Rebuild the animation](media/README.md)
+[![Spool launch film showing 109,000 agents on an NVIDIA earnings question](media/preview.jpg)](https://github.com/matt-quant-heads-io/spool/raw/refs/heads/main/media/spool.mp4)
 
-The film compares the nine GPU and model combinations above. A scripted board exchange illustrates how agents contact each other. In a separate [NVIDIA earnings run](media/README.md#what-the-numbers-measure), 10,000 Qwen3.5-2B agents exchanged **30,000 direct messages**. The run took 206.66 seconds on four RTX PRO 6000 Server GPUs, about **$0.40 in prorated machine time** excluding setup, idle time and transfers.
+[Watch the 20-second film](https://github.com/matt-quant-heads-io/spool/raw/refs/heads/main/media/spool.mp4) · [Rebuild the animation](media/README.md)
+
+In the [NVIDIA earnings run](media/README.md#what-the-numbers-measure), **109,000 Qwen3-0.6B agents** exchanged 327,000 direct messages and posted 109,000 final answers. Of those agents, **20,570 revised their YES probability**. Two crossed the 50% line. The mean estimate moved from 83.78% to 84.87%.
+
+This run used five model calls per agent on eight RTX PRO 6000 WS GPUs. Active machine time was **6 min 21.5 s**, or **$1.42** prorated, excluding setup, idle time and transfers. The film closes with the separate two-call benchmark above.
 
 ## Contributing
 

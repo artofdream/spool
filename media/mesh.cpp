@@ -69,35 +69,19 @@ void link(Point p, Point q, RGB c, float limit) {
 
 struct Camera {
     float t, center, scale, ct, st, cr, sr, spin;
-    bool globe;
-    Camera(float time, bool second, float zoom, float x, float end)
-        : t(time), center(x), scale(zoom), globe(second) {
-        float tilt = globe ? .34f+.13f*sin(t*.82f) : .82f+.23f*sin(t*.80f);
-        float roll = globe ? -.37f : -.45f+.17f*sin(t*.52f);
-        tilt += (0.13f-tilt)*end;
-        roll *= 1-end;
+    Camera(float time, float zoom, float x)
+        : t(time), center(x), scale(zoom) {
+        float tilt = .34f+.13f*sin(t*.82f);
+        float roll = -.37f;
         ct=cos(tilt); st=sin(tilt); cr=cos(roll); sr=sin(roll);
         spin = .25f*t;
     }
 
     Point project(float u, float v, float offset = 0) const {
-        float x,y,z;
-        if (globe) {
-            float lat = v + .06f*sin(5*u+3*v+t)*cos(v);
-            float a = u + spin + .6f*sin(2*v+.4f*t);
-            float r = 1.f + .045f*sin(3*u-6*v+t)*cos(v) + offset;
-            x = r*cos(lat)*cos(a);
-            y = r*sin(lat);
-            z = r*cos(lat)*sin(a);
-        } else {
-            float a = u + spin;
-            float b = v + u*3 - t*.59f;
-            float tube = .327f+.066f*cos(3*u+t*.3f)+.024f*sin(5*v+u*9)+offset;
-            float r = .806f + tube*cos(b);
-            x = r*cos(a);
-            y = r*sin(a);
-            z = tube*sin(b)+.135f*sin(u*3+t*.26f);
-        }
+        float lat = v + .06f*sin(5*u+3*v+t)*cos(v);
+        float a = u + spin + .6f*sin(2*v+.4f*t);
+        float r = 1.f + .045f*sin(3*u-6*v+t)*cos(v) + offset;
+        float x = r*cos(lat)*cos(a), y = r*sin(lat), z = r*cos(lat)*sin(a);
         float ry = y*ct - z*st;
         float rz = y*st + z*ct;
         float f = scale/(1-rz*.185f);
@@ -105,23 +89,21 @@ struct Camera {
     }
 };
 
-void draw(uint8_t* pixels, float t, int n, bool globe) {
+void draw(uint8_t* pixels, float t, int n, float* anchors) {
     std::fill(buffer.begin(), buffer.end(), RGB{});
     std::minstd_rand rng(1938);
     auto rand = [&]{return float(rng())/rng.max();};
-    float change = ease(13.48f,14.28f,t)*(1-ease(14.28f,15.05f,t));
-    float board = ease(18.73f,19.75f,t)*(1-ease(34.45f,35.4f,t));
-    float end = ease(34.55f,35.68f,t);
-    float focus = ease(4.45f,5.85f,t);
-    float measure = ease(8.f,9.6f,t);
-    float zoom = (globe ? 435.f : 454.f) + 30*cos(t*.49f);
-    zoom += 1310*change + 970*board + 185*end + (110*focus-98)*(1-measure);
-    zoom += 100*ease(5.5f,7.9f,t)*(1-measure);
-    float center = 1450-490*focus+360*measure-360*end;
-    Camera camera(t, globe, zoom, center, end);
+    float focus=ease(2.43f,3.15f,t);
+    float measure=ease(3.27f,4.13f,t);
+    float closeup=ease(7.14f,7.8f,t);
+    float zoom=344+208*focus-129*measure+55*closeup+18*cos(.83f*t);
+    float center=1470-510*focus+415*measure-14*closeup;
+    // Slow, continuous rotation as the camera follows the conversation.
+    float clock=1.20f*t-.98f*std::max(0.f,t-7.05f);
+    Camera camera(clock,zoom,center);
     // Absorption of violet, blue and teal pigments on white.
     const RGB purple{163,213,12}, ice{239,141,12}, pearl{179,192,55}, mint{252,84,126};
-    const RGB primary = globe ? ice : purple, secondary = globe ? mint : ice;
+    const RGB primary = purple, secondary = ice*.72f + mint*.28f;
     // Sparse, drifting background dust.
     for (int i=0; i<3350; ++i) {
         float x = rand()*W, y = rand()*H, speed = rand();
@@ -129,15 +111,31 @@ void draw(uint8_t* pixels, float t, int n, bool globe) {
         dot(x, y+10*sin(.38f*t+x*.003f), pearl*(.025f+.15f*speed*speed));
     }
 
-    const int width = globe ? 452 : 320;
+    const int width = 452;
     const int rows = (n + width - 1)/width;
     std::vector<Node> nodes(n);
+    // Choose the same two surface vertices in a fixed reference pose on
+    // every frame. The moving camera then provides their exact screen positions.
+    static int sender=-1, recipient=-1;
+    bool locate = sender<0;
+    Camera reference(8.954f,478,1361);
+    float aBest=1e9f,bBest=1e9f;
+
     for (int i=0; i<n; ++i) {
         float u = tau*(i%width+.84f*rand())/width;
         float w = (i/width+.85f*rand())/rows;
-        float v = globe ? std::asin(2*w-1) : tau*w;
+        float v = std::asin(2*w-1);
         float jitter = rand()-.5f;
         float offset = jitter*(rand()<.055f ? .32f : .027f);
+        if (locate) {
+            Point q=reference.project(u,v,offset);
+            if (q.z>0) {
+                float a=(q.x-1110)*(q.x-1110)+(q.y-465)*(q.y-465);
+                float b=(q.x-1615)*(q.x-1615)+(q.y-647)*(q.y-647);
+                if(a<aBest) { aBest=a; sender=i; }
+                if(b<bBest) { bBest=b; recipient=i; }
+            }
+        }
         Point p = camera.project(u,v,offset);
         float pulse = .5f+.5f*cos(4*u-3*v-2*t);
         float wave = .5f+.5f*sin(6*u+4*v-t*1.2f);
@@ -156,14 +154,16 @@ void draw(uint8_t* pixels, float t, int n, bool globe) {
         if (i>width && i%width && i%3==0) link(p,nodes[i-width-1].p,c*(line*.72f),42);
     }
 
-    // The question collapses into the centre at t=5.6. An excitation
-    // front propagates across the mesh before the per-node traffic begins.
-    float first = ease(5.25f,5.78f,t)*(1-ease(8.15f,9.35f,t));
-    float activity = ease(5.24f,5.66f,t);
+    anchors[0]=nodes[sender].p.x;
+    anchors[1]=nodes[sender].p.y;
+    anchors[2]=nodes[recipient].p.x;
+    anchors[3]=nodes[recipient].p.y;
+    float first=ease(2.83f,3.13f,t)*(1-ease(3.74f,4.5f,t));
+    float activity=ease(2.85f,3.07f,t);
     const RGB gold{12,125,255}, indigo{156,225,24}, blue{255,110,10};
     if (first > 0) {
         Point origin{center,540,0};
-        float radius=(t-5.62f)*395.f;
+        float radius=(t-3.0f)*827.f;
         if (radius<160) flare(origin,indigo*(first*2),25);
         for (int i=0; i<n; i+=3) {
             Point p=nodes[i].p;
@@ -177,10 +177,10 @@ void draw(uint8_t* pixels, float t, int n, bool globe) {
     }
     // Each temporary ray starts and ends at projected node coordinates.
     // A moving head lights the destination. The connection then dissipates.
-    const int channels = t<8.9f ? 44 : 19;
+    const int channels = t<4.f ? 44 : 19;
     if (activity>0) {
         for (int i=0; i<channels; ++i) {
-            float cycle=(t-5.59f)*1.02f - (i%7)*.091f;
+            float cycle=(t-3.02f)*1.65f - (i%7)*.091f;
             if (cycle<0) continue;
             int k=int(cycle);
             float u=cycle-k;
@@ -188,7 +188,7 @@ void draw(uint8_t* pixels, float t, int n, bool globe) {
             Point finish=nodes[(1237*i+5231*(k+1)+907)%n].p;
             if (k==0) start={center,540,0};
             float progress=ease(.03f,.65f,u);
-            float brightness=activity*(1-ease(.61f,.97f,u));
+            float brightness=(1-closeup)*activity*(1-ease(.61f,.97f,u));
             float r=(1.45f + 1.3f*first);
             RGB pigment = i%5==0 ? gold : (i%2 ? indigo : blue);
             Point head{start.x+(finish.x-start.x)*progress,
@@ -222,7 +222,7 @@ void draw(uint8_t* pixels, float t, int n, bool globe) {
         for (int k=0;k<=100;k++) {
             float f = k/100.f;
             float a = u - f*speed*.93f;
-            Point p = camera.project(a, globe ? 1.19f*sin(v+a) : v-2*a,height);
+            Point p = camera.project(a, 1.19f*sin(v+a),height);
             float strength = activity*(.16f+.84f*ease(-.6f,.8f,p.z));
             if (k==0) {
                 flare(p,(c+pearl*.75f)*strength,2.5f+1.3f*sin(v));
@@ -234,22 +234,18 @@ void draw(uint8_t* pixels, float t, int n, bool globe) {
     }
 
     // Tone-map density, keeping unmapped pixels pure white.
-    float flash = ease(14.08f,14.28f,t)*(1-ease(14.28f,14.59f,t));
-    float light = (globe ? 1.08f : 1.39f)*(1-board)*(1-.29f*end)*(1-flash);
-    light *= .31f + .69f*activity;
+
+    float light=1.07f*(.31f+.69f*activity);
+    float opacityScale=(1-.54f*closeup)*(1-ease(11.24f,11.63f,t));
     std::array<float,W> mask{};
     float reveal = focus*(1-measure);
     for (int x=0; x<W; ++x) {
         float side = .04f+.96f*ease(708+292*(1-focus),895+220*(1-focus),x);
-        mask[x]=side+(1-side)*reveal;
+        mask[x]=opacityScale*(side+(1-side)*reveal);
     }
     for (int y=0; y<H; ++y) {
         for (int x=0; x<W; ++x) {
             float opacity=mask[x];
-            if (end>0) {
-                float dx = (x-center)/zoom, dy = (y-540)/zoom;
-                opacity += (ease(.33f,.62f,dx*dx+dy*dy)-opacity)*end;
-            }
             RGB c = buffer[y*W+x];
             float density = std::max({c.r,c.g,c.b});
             float ink=opacity*light*254.f/(169.f+density*light);
@@ -261,88 +257,46 @@ void draw(uint8_t* pixels, float t, int n, bool globe) {
 }
 } // namespace
 
-extern "C" void render(uint8_t* pixels, float t, int n, bool globe) {
-    draw(pixels,t,n,globe);
+extern "C" void render(uint8_t* pixels, float t, int n, float* anchors) {
+    draw(pixels,t,n,anchors);
 }
 
-// The forecast grid has one point per answer. Keep the same point identities
-// while the three bands of the Spool mark assemble in perspective.
-extern "C" void study(uint8_t* pixels, float t, int above, int even, int below) {
-    const int n = above + even + below;
-    std::fill(buffer.begin(), buffer.end(), RGB{});
-    const RGB yes{152,203,32}, tie{80,74,50}, no{251,150,56};
-    const RGB iris{157,202,9}, sky{247,127,17}, teal{248,98,103};
-    float morph = ease(4.59f, 6.04f, t);
-    float envelope = ease(0.f, .31f, t)*(1-ease(10.19f, 10.82f, t));
-    float roll = -.425f + .06f*sin(.66f*t), cr = cos(roll), sr = sin(roll);
-    float tilt = .44f + .10f*sin(t*.86f);
-    float ct=cos(tilt), st=sin(tilt);
-    std::vector<Point> position(n);
-    std::minstd_rand random(98771);
-    auto sample = [&]{return float(random())/random.max();};
-
-    for (int i=0; i<n; ++i) {
-        const int band = (i / 100 + 2*(i%100))%3;
-        float phase = (i%100 + (i/100)*.11f + sample()*.8f)*.01f;
-        float a=tau*phase+.43f*t+.18f*band;
-        float b=tau*sample()+a*2.0f-.8f*t;
-        float r=29.f+5*sin(4*a+t)+13*(sample()-.5f);
-        float R=371.f+r*cos(b);
-        float h=210.f*(band-1)+r*sin(b)+12*sin(3*a+band+t);
-        float x=R*cos(a), y=ct*h+st*R*sin(a), z=ct*R*sin(a)-st*h;
-        float f=.93f/(1-z*.00033f);
-        float px=1400+f*(x*cr-y*sr), py=529+f*(x*sr+y*cr);
-        float gx=1090+(i%100)*6.92f, gy=219+(i/100)*6.92f;
-        float reveal=ease(i*.000073f,.29f+i*.000073f,t);
-        float offset=.21f*sample();
-        float move=ease(4.56f+offset,5.91f+offset,t);
-        float arc=4*move*(1-move);
-        Point p{gx+(px-gx)*move+arc*64*sin(a),
-                gy+(py-gy)*move+arc*56*cos(a)+20*(1-reveal),z};
-        position[i]=p;
-        if(reveal==0) continue;
-        float pulse=.5f+.5f*cos(4*a+2*band-3.9f*t);
-        RGB grid=i<above ? yes : (i<above+even ? tie : no);
-        RGB pigment=band==0 ? iris : (band==1 ? sky : teal);
-        RGB color=grid*(1-move)+pigment*(move*(.70f+.24f*z/420+.75f*pulse*pulse));
-        // Anti-aliased disks. Front particles are sharper and brighter.
-        float radius=2.35f+move*(.36f*z/420-.75f);
-        if (p.x>4 && p.x<W-4 && p.y>4 && p.y<H-4) {
-            for(int dy=-3;dy<=3;++dy) {
-                for(int dx=-3;dx<=3;++dx) {
-                    int sx=int(p.x+.5f)+dx, sy=int(p.y+.5f)+dy;
-                    float dist=std::sqrt((p.x-sx)*(p.x-sx)+(p.y-sy)*(p.y-sy));
-                    buffer[sy*W+sx]+=color*(reveal*std::clamp(radius+.5f-dist,0.f,1.f));
-                }
-            }
-        }
-        if (move>0 && i%100>2) {
-            link(p,position[i-3],color*(.30f*move),100);
-            if(i>=300) link(p,position[i-300],color*(.18f*move),84);
-            if(i%47==0) flare(p,pigment*(move*(.45f+pulse)),1.9f);
+// One point per paired estimate. Higher, unchanged and lower probabilities
+// travel along separate bundles of helices.
+extern "C" void study(uint8_t* pixels, float t, const int* counts) {
+    std::fill(buffer.begin(),buffer.end(),RGB{});
+    std::minstd_rand rng(98771);
+    auto sample = [&]{return float(rng())/rng.max();};
+    const RGB groups[]{{157,203,10},{85,72,37},{250,132,12}};
+    float envelope=ease(0,.2f,t)*(1-ease(3.96f,4.24f,t));
+    for(int g=0;g<3;++g) {
+        for(int j=0;j<counts[g];++j) {
+            float noise=sample();
+            float u=std::fmod(sample()+t*(.136f+.061f*noise),1.f);
+            float dir=g-1, arch=sin(tau*.5f*u);
+            float split=ease(.06f,.93f,u);
+            float turn=6.8f*u+tau*sample()-1.26f*t;
+            float radius=(g==1 ? 73.f : 37.f)*(.34f+.66f*arch);
+            float rad=radius*(.23f+.77f*std::sqrt(sample()));
+            float x=836+650*u+arch*19.f*cos(turn);
+            float z=rad*cos(turn);
+            float y=564+dir*251*split+arch*(24*sin(6*u+t*.9f)+dir*22)
+                +rad*sin(turn)+29*arch*sin(4.55f*u+2.3f*t+g*.8f)
+                +(g==1?27:14)*(noise-.5f);
+            float growth=ease(u*.32f,.17f+u*.32f,t);
+            float smooth=ease(0,.075f,u)*(1-ease(.94f,1.f,u));
+            float shine=.5f+.5f*cos(11*u-3.8f*t+g);
+            float light=.46f+.50f*noise+.37f*z/radius+.52f*shine*shine;
+            RGB color=groups[g]*(light*growth*smooth*(g==1?.56f:1.4f));
+            dot(x,y,color*(.77f+1.12f*noise));
+            if(j%163==0) flare({x,y,z},color,1.35f);
         }
     }
-    if (morph>0) {
-        for(int i=0;i<15;++i) {
-            float cycle=(t+i*.397f)*.94f;
-            int index=int(cycle);
-            float part=cycle-index;
-            Point a=position[(i*1937+index*2111)%n];
-            Point b=position[(i*1937+(index+1)*2111)%n];
-            float u=ease(.05f,.67f,part);
-            Point head{a.x+(b.x-a.x)*u,a.y+(b.y-a.y)*u,0};
-            float power=morph*(1-ease(.66f,.99f,part));
-            RGB c=(i%2 ? iris : sky)*power;
-            link(a,head,c*.81f,1150);
-            flare(a,c,3.4f);
-            flare(head,c,5.0f);
-        }
-    }
-    for (RGB c : buffer) {
+    for(RGB c:buffer) {
         float density=std::max({c.r,c.g,c.b});
-        float scale=envelope/(1+.0042f*std::max(0.f,density-251.f));
-        *pixels++=uint8_t(255.5f-std::min(255.f,c.r*scale));
-        *pixels++=uint8_t(255.5f-std::min(255.f,c.g*scale));
-        *pixels++=uint8_t(255.5f-std::min(255.f,c.b*scale));
+        float scale=envelope*255.f/(169.f+density);
+        *pixels++=uint8_t(255.5f-c.r*scale);
+        *pixels++=uint8_t(255.5f-c.g*scale);
+        *pixels++=uint8_t(255.5f-c.b*scale);
     }
 }
