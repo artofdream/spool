@@ -264,3 +264,85 @@ void draw(uint8_t* pixels, float t, int n, bool globe) {
 extern "C" void render(uint8_t* pixels, float t, int n, bool globe) {
     draw(pixels,t,n,globe);
 }
+
+// The forecast grid has one point per answer. Keep the same point identities
+// while the three bands of the Spool mark assemble in perspective.
+extern "C" void study(uint8_t* pixels, float t, int above, int even, int below) {
+    const int n = above + even + below;
+    std::fill(buffer.begin(), buffer.end(), RGB{});
+    const RGB yes{152,203,32}, tie{80,74,50}, no{251,150,56};
+    const RGB iris{157,202,9}, sky{247,127,17}, teal{248,98,103};
+    float morph = ease(4.59f, 6.04f, t);
+    float envelope = ease(0.f, .31f, t)*(1-ease(10.19f, 10.82f, t));
+    float roll = -.425f + .06f*sin(.66f*t), cr = cos(roll), sr = sin(roll);
+    float tilt = .44f + .10f*sin(t*.86f);
+    float ct=cos(tilt), st=sin(tilt);
+    std::vector<Point> position(n);
+    std::minstd_rand random(98771);
+    auto sample = [&]{return float(random())/random.max();};
+
+    for (int i=0; i<n; ++i) {
+        const int band = (i / 100 + 2*(i%100))%3;
+        float phase = (i%100 + (i/100)*.11f + sample()*.8f)*.01f;
+        float a=tau*phase+.43f*t+.18f*band;
+        float b=tau*sample()+a*2.0f-.8f*t;
+        float r=29.f+5*sin(4*a+t)+13*(sample()-.5f);
+        float R=371.f+r*cos(b);
+        float h=210.f*(band-1)+r*sin(b)+12*sin(3*a+band+t);
+        float x=R*cos(a), y=ct*h+st*R*sin(a), z=ct*R*sin(a)-st*h;
+        float f=.93f/(1-z*.00033f);
+        float px=1400+f*(x*cr-y*sr), py=529+f*(x*sr+y*cr);
+        float gx=1090+(i%100)*6.92f, gy=219+(i/100)*6.92f;
+        float reveal=ease(i*.000073f,.29f+i*.000073f,t);
+        float offset=.21f*sample();
+        float move=ease(4.56f+offset,5.91f+offset,t);
+        float arc=4*move*(1-move);
+        Point p{gx+(px-gx)*move+arc*64*sin(a),
+                gy+(py-gy)*move+arc*56*cos(a)+20*(1-reveal),z};
+        position[i]=p;
+        if(reveal==0) continue;
+        float pulse=.5f+.5f*cos(4*a+2*band-3.9f*t);
+        RGB grid=i<above ? yes : (i<above+even ? tie : no);
+        RGB pigment=band==0 ? iris : (band==1 ? sky : teal);
+        RGB color=grid*(1-move)+pigment*(move*(.70f+.24f*z/420+.75f*pulse*pulse));
+        // Anti-aliased disks. Front particles are sharper and brighter.
+        float radius=2.35f+move*(.36f*z/420-.75f);
+        if (p.x>4 && p.x<W-4 && p.y>4 && p.y<H-4) {
+            for(int dy=-3;dy<=3;++dy) {
+                for(int dx=-3;dx<=3;++dx) {
+                    int sx=int(p.x+.5f)+dx, sy=int(p.y+.5f)+dy;
+                    float dist=std::sqrt((p.x-sx)*(p.x-sx)+(p.y-sy)*(p.y-sy));
+                    buffer[sy*W+sx]+=color*(reveal*std::clamp(radius+.5f-dist,0.f,1.f));
+                }
+            }
+        }
+        if (move>0 && i%100>2) {
+            link(p,position[i-3],color*(.30f*move),100);
+            if(i>=300) link(p,position[i-300],color*(.18f*move),84);
+            if(i%47==0) flare(p,pigment*(move*(.45f+pulse)),1.9f);
+        }
+    }
+    if (morph>0) {
+        for(int i=0;i<15;++i) {
+            float cycle=(t+i*.397f)*.94f;
+            int index=int(cycle);
+            float part=cycle-index;
+            Point a=position[(i*1937+index*2111)%n];
+            Point b=position[(i*1937+(index+1)*2111)%n];
+            float u=ease(.05f,.67f,part);
+            Point head{a.x+(b.x-a.x)*u,a.y+(b.y-a.y)*u,0};
+            float power=morph*(1-ease(.66f,.99f,part));
+            RGB c=(i%2 ? iris : sky)*power;
+            link(a,head,c*.81f,1150);
+            flare(a,c,3.4f);
+            flare(head,c,5.0f);
+        }
+    }
+    for (RGB c : buffer) {
+        float density=std::max({c.r,c.g,c.b});
+        float scale=envelope/(1+.0042f*std::max(0.f,density-251.f));
+        *pixels++=uint8_t(255.5f-std::min(255.f,c.r*scale));
+        *pixels++=uint8_t(255.5f-std::min(255.f,c.g*scale));
+        *pixels++=uint8_t(255.5f-std::min(255.f,c.b*scale));
+    }
+}

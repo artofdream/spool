@@ -1,0 +1,32 @@
+{
+  "quote": {
+    "market_id": "7360130",
+    "as_of": 1798574363687,
+    "bid": 0.46,
+    "ask": 0.53,
+    "yes": 0.495,
+    "no": 0.505
+  },
+  "model": "Qwen/Qwen3.5-2B",
+  "agents": 10000,
+  "boards": 1250,
+  "authors_asked": 6228,
+  "messages": {
+    "final_answer": 10000,
+    "question": 10000,
+    "relay": 10000,
+    "reply": 10000,
+    "research": 10000,
+    "research_request": 1
+  },
+  "mean_yes_pct": 64.8129,
+  "above_50": 7305,
+  "at_50": 1588,
+  "below_50": 1107,
+  "calls": 60000,
+  "control": true,
+  "gpus": 4,
+  "gpu_name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+  "seconds": 206.66,
+  "host_usd_per_hour": 6.977777777777778
+}

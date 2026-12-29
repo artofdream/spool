@@ -4,7 +4,7 @@
   <img src="docs/spool.svg" width="253" alt="Spool">
 </p>
 <p align="center">
-  <a href="https://github.com/matt-quant-heads-io/spool/raw/refs/heads/main/media/spool.mp4"><img src="docs/badges/film.svg" height="28" alt="Watch the 39-second film"></a>
+  <a href="https://github.com/matt-quant-heads-io/spool/raw/refs/heads/main/media/spool.mp4"><img src="docs/badges/film.svg" height="28" alt="Watch the 60-second film"></a>
   <a href="docs/guide.md"><img src="docs/badges/guide.svg" height="28" alt="Setup guide"></a>
   <a href="bench/vast/README.md"><img src="docs/badges/results.svg" height="28" alt="GPU benchmark results"></a>
   <a href="CONTRIBUTING.md"><img src="docs/badges/prs.svg" height="28" alt="Pull requests welcome"></a>
@@ -192,9 +192,9 @@ Each agent made two bounded model calls, posted to a board, sent one private mes
 
 [![Spool launch film showing a mesh of 50,167 agents](media/preview.jpg)](https://github.com/matt-quant-heads-io/spool/raw/refs/heads/main/media/spool.mp4)
 
-[Watch the 39-second film](https://github.com/matt-quant-heads-io/spool/raw/refs/heads/main/media/spool.mp4) · [Rebuild the animation](media/README.md)
+[Watch the 60-second film](https://github.com/matt-quant-heads-io/spool/raw/refs/heads/main/media/spool.mp4) · [Rebuild the animation](media/README.md)
 
-The mesh draws one point per measured agent. Edges illustrate communication. The separate earnings conversation is scripted and runs through Spool.
+The film compares the nine GPU and model combinations above. A scripted board exchange illustrates how agents contact each other. In a separate [NVIDIA earnings run](media/README.md#what-the-numbers-measure), 10,000 Qwen3.5-2B agents exchanged **30,000 direct messages**. The run took 206.66 seconds on four RTX PRO 6000 Server GPUs, about **$0.40 in prorated machine time** excluding setup, idle time and transfers.
 
 ## Contributing
 

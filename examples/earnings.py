@@ -17,8 +17,9 @@ class EarningsHarness(PolymarketHarness):
         return round(100 * (quote["ask"] - quote["bid"]), 2)
 
 
-async def conversation():
-    data = Replay(SNAPSHOT)
+async def conversation(*, data=None):
+    if data is None:
+        data = Replay(SNAPSHOT)
     async with swarm(
         ["atlas-041", "delta-083", "nova-317", "iris-208"],
         boards=["research", "pricing"],
