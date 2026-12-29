@@ -1,0 +1,30 @@
+#!/usr/bin/env python3
+"""Relay a client's stdio to its host-assigned MCP socket. No third-party imports."""
+
+import os
+import re
+import select
+import socket
+import sys
+from pathlib import Path
+
+if len(sys.argv) != 2 or not re.fullmatch(r"[a-zA-Z0-9_-]{1,40}", sys.argv[1]):
+    sys.exit("Usage: spool-mcp AGENT_ID")
+
+path = Path(__file__).resolve().parents[1] / "runs" / "mcp" / (sys.argv[1] + ".sock")
+with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+    try:
+        conn.connect(str(path))
+    except (FileNotFoundError, ConnectionRefusedError):
+        sys.exit("Start python -m spool.bridge with this agent ID first.")
+    while True:
+        ready, _, _ = select.select([sys.stdin, conn], [], [])
+        for source in ready:
+            chunk = os.read(source.fileno(), 65536)
+            if not chunk:
+                sys.exit(0)
+            if source is conn:
+                sys.stdout.buffer.write(chunk)
+                sys.stdout.buffer.flush()
+            else:
+                conn.sendall(chunk)

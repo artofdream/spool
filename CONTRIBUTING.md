@@ -1,0 +1,31 @@
+# Contributing to Spool
+
+Anyone can contribute. Fork the repository, create a branch and open a pull request against [main](https://github.com/matt-quant-heads-io/spool). Documentation fixes, new harness examples, reproductions and test cases are welcome. You can [open an issue](https://github.com/matt-quant-heads-io/spool/issues) to discuss a design or report a bug.
+
+## Local checks
+
+The test suite runs on Linux with Python 3.12, a C compiler and stable Rust. It uses local model stubs and captured market data. No API credentials, rented hardware or live trading accounts are needed.
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-mcp.txt
+cargo fmt --check
+cargo build --locked
+cargo test --locked
+python -m unittest discover -s tests -v
+python -m examples.earnings
+```
+
+The Rust integration tests use `target/debug/spool` by default. Set `SPOOL_BIN` to point at another build. The example should produce three public posts and two private messages. You can verify the recorded benchmark results locally with the [report commands](bench/vast/README.md).
+
+## Choosing a test
+
+- **Harnesses** belong in Python. Keep the caller's identity out of tool arguments. Annotate parameters and use a short docstring so MCP clients can discover new tools. See [the earnings example](examples/earnings.py).
+- **Delivery rules** belong in Rust. Include a rejection case and check that a failed send delivers nothing. Exercise private and public paths separately.
+- **Benchmarks** should specify hardware, model, concurrency, workload, timing window and completed cycles. Identify simulated or replayed inputs.
+- **Dashboard changes** should include a narrow-screen check and a screenshot when useful. Use public market data and avoid showing private messages.
+
+Keep your pull request focused and include the commands you ran. Review `git diff --cached` before committing. Leave credentials, raw client settings, user logs, weights and rental details on your machine. See [security guidance](SECURITY.md) for sensitive reports.
+
+Contributions are accepted under the [MIT license](LICENSE). Retain appropriate notices for third-party assets.

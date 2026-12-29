@@ -1,0 +1,31 @@
+const paths = {
+ grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+ clock:'<path d="M3 5v5h5M4 9a9 9 0 1 1 0 7M12 7v5l3 2"/>',
+ help:'<circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 5.4 1.8c-1 1.2-2.4 1.2-2.4 3M12 17h.01"/>',
+ info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+ swap:'<path d="M3 7h17l-4-4M21 17H4l4 4"/>',
+ play:'<path d="M5 4q0-2.7 2.6-1.2l13 8q2 1.2 0 2.4l-13 8Q5 22.7 5 20Z" fill="currentColor" stroke="none"/>',
+ expand:'<path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/>',
+ compress:'<path d="M9 4v5H4m11-5v5h5M9 20v-5H4m11 5v-5h5"/>',
+ close:'<path d="m6 6 12 12M6 18 18 6"/>',
+ poly:'<path d="m3 6 18-5v22L3 18zm0 0 18 6L3 18" stroke-width="2.1" />',
+ calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/>',
+ link:'<path d="M6 18 18 6M7 6h11v11"/>',
+ file:'<path d="M6 3h9l4 4v14H5V3zm3 7h6m-6 4h6m-6 3h4"/>',
+ check:'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+ next:'<path d="m9 5 7 7-7 7"/>',
+ spin:'<path d="M21 12a9 9 0 1 1-9-9"/>',
+ momentum:'<path d="m2 17 7-7 4 4 8-9M14 5h7v7"/>',
+ reversal:'<path d="M4 3v6h6M4 9a9 9 0 1 1 0 7"/>',
+ volatility:'<path d="M12 2q-4 3-8 3v6q0 6 8 11 8-5 8-11V5q-4 0-8-3ZM12 8v4m0 3h.01"/>',
+ liquidity:'<path d="M5 20v-6m7 6V4m7 16V9" stroke-width="2.6"/>',
+ depth:'<path d="M2 12h4l3-9 5 18 3-9h5"/>',
+ horizon:'<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
+ agents:'<circle cx="9" cy="8" r="3.5"/><path d="M2 20v-2q0-4 7-4t7 4v2M16 5q6 3 0 6m2 4q4 1 4 5"/>',
+ messages:'<path d="M6 4h12q3 0 3 3v8q0 3-3 3H9l-5 3v-3q-1-1-1-3V7q0-3 3-3Z"/><path d="M8 11h.01M12 11h.01M16 11h.01"/>',
+ rounds:'<path d="M20 5v5h-5M4 19v-5h5M20 10A8.2 8.2 0 0 0 4 9m0 5a8.2 8.2 0 0 0 16 1"/>',
+ model:'<rect x="5" y="5" width="14" height="14" rx="3"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/>',
+};
+export function icon(name, classes='') {
+ return `<svg aria-hidden="true" class="icon ${classes}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${paths[name] || paths.model}</svg>`;
+}

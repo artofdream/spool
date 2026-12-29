@@ -1,0 +1,27 @@
+# One policy budget per agent per run, covering both rounds.
+policy:
+  boards: [research]
+  max_sends: 2
+  max_recipients: 3
+  max_chars: 420
+  max_read: 8
+
+agents:
+  - id: momentum
+    name: Momentum
+    focus: Assess persistence of the change in YES odds over the last day.
+  - id: reversal
+    name: Reversal
+    focus: Assess whether recent odds are far from the typical price and could revert.
+  - id: volatility
+    name: Volatility
+    focus: Use the recent trading range to judge how much faith to place in the midpoint.
+  - id: liquidity
+    name: Liquidity
+    focus: Consider how the spread affects the reliability of the midpoint.
+  - id: depth
+    name: Depth
+    focus: Assess buying and selling pressure without treating resting orders as trades.
+  - id: horizon
+    name: Horizon
+    focus: Consider the time left for the YES condition to be met under the rules.

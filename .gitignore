@@ -221,3 +221,32 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local runs, compiled tools, credentials and media scratch space
+/.local/
+/target/
+/runs/
+/bench-results/
+/credentials/
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.pfx
+*.key
+*.gguf
+*.safetensors
+*.log
+*.sock
+node_modules/
+.DS_Store
+/frame-*.png
+/.mcp.json
+/.pi/
+/opencode.json
+/opencode.jsonc
+/.hermes/
+/.openclaw/
+/.vast_api_key
+/.vastai/

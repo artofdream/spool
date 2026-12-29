@@ -1,0 +1,18 @@
+[package]
+name = "spool-swarm"
+version = "0.1.0"
+edition = "2024"
+description = "Local message routing and vLLM inference for agent swarms"
+license = "MIT"
+repository = "https://github.com/matt-quant-heads-io/spool"
+publish = false
+
+[[bin]]
+name = "spool"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "io-util", "io-std"] }

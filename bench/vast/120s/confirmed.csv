@@ -1,0 +1,4 @@
+hardware,model,replicas,agents,deadline_s,slots_per_replica,repeats,min_s,median_s,max_s,median_model_calls_per_s,median_agents_per_s,retries_total,ceiling_reached
+h100,Qwen/Qwen3-0.6B,1,1748,120,256,3,107.5607,111.4846,115.6601,31.36,15.68,0,False
+rtx-pro-6000,Qwen/Qwen3-0.6B,1,8043,120,256,3,109.358,109.4537,110.7401,146.97,73.48,0,False
+rtx-pro-6000,Qwen/Qwen3.5-2B,1,4170,120,256,3,107.5694,108.9008,111.5983,76.58,38.29,0,False

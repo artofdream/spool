@@ -1,0 +1,149 @@
+mod protocol;
+use protocol::{Bus, Policy, Send};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{env, fs::File, sync::Arc, time::Duration};
+use tokio::{
+    io::{self, AsyncBufReadExt, AsyncWriteExt, BufReader},
+    sync::{Semaphore, mpsc},
+};
+
+#[derive(Deserialize)]
+struct Request {
+    id: u64,
+    agent: String,
+    #[serde(flatten)]
+    op: Operation,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+enum Operation {
+    SendMessage { body: Send },
+    ReadInbox { after_id: usize },
+    ReadMessageBoards { board: String, after_id: usize },
+    Chat { body: Value },
+}
+
+#[derive(Deserialize)]
+struct Config {
+    agents: Vec<String>,
+    policy: Policy,
+}
+
+struct Replica {
+    url: String,
+    slots: Semaphore,
+    client: reqwest::Client,
+}
+
+impl Replica {
+    async fn chat(&self, body: Value) -> Result<Value, String> {
+        let _permit = self.slots.acquire().await.map_err(|e| e.to_string())?;
+        let mut request = self.client.post(&self.url).json(&body);
+        if let Ok(key) = env::var("VLLM_API_KEY") {
+            request = request.bearer_auth(key);
+        }
+        let resp = request
+            .send()
+            .await
+            .map_err(|e| e.to_string())?
+            .error_for_status()
+            .map_err(|e| e.to_string())?;
+        let data: Value = resp.json().await.map_err(|e| e.to_string())?;
+        let content = data
+            .pointer("/choices/0/message/content")
+            .filter(|v| v.is_string())
+            .cloned()
+            .ok_or("missing model response".to_string())?;
+        Ok(json!({"content": content, "usage": data.get("usage")}))
+    }
+}
+
+fn reply(id: u64, result: Result<Value, String>) -> String {
+    let response = match result {
+        Ok(value) => json!({"id":id, "result":value}),
+        Err(error) => json!({"id":id, "error":error}),
+    };
+    response.to_string() + "\n"
+}
+
+// A private, newline-framed pipe per run. Only the Python host has the handles.
+// Model requests run concurrently, while all deliveries are serialized here.
+#[tokio::main(worker_threads = 2)]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let path = env::args()
+        .nth(1)
+        .ok_or("missing path to a new message log")?;
+    let mut lines = BufReader::new(io::stdin()).lines();
+    let config: Config = serde_json::from_str(&lines.next_line().await?.ok_or("missing config")?)?;
+    let mut bus = Bus::new(config.agents, config.policy, File::create_new(path)?)?;
+    let cap: usize = env::var("SPOOL_IN_FLIGHT")
+        .unwrap_or_else(|_| "2".into())
+        .parse()?;
+    if cap == 0 {
+        return Err("SPOOL_IN_FLIGHT must be positive".into());
+    }
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(420))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?;
+    let replicas: Vec<_> = env::var("VLLM_BASE_URL")?
+        .split(',')
+        .map(|base| {
+            Arc::new(Replica {
+                url: format!("{}/chat/completions", base.trim().trim_end_matches('/')),
+                slots: Semaphore::new(cap),
+                client: http.clone(),
+            })
+        })
+        .collect();
+    let (tx, mut rx) = mpsc::channel::<String>(128);
+    let output = tokio::spawn(async move {
+        let mut out = io::stdout();
+        // Drain only replies already waiting. There is no timer or extra wait
+        // for an isolated call, and a busy pipe needs fewer blocking writes.
+        let mut batch = Vec::with_capacity(128);
+        let mut bytes = Vec::with_capacity(32 * 1024);
+        while rx.recv_many(&mut batch, 128).await > 0 {
+            bytes.clear();
+            for line in batch.drain(..) {
+                bytes.extend_from_slice(line.as_bytes());
+            }
+            out.write_all(&bytes).await?;
+            out.flush().await?;
+        }
+        Ok::<(), io::Error>(())
+    });
+    tx.send(reply(0, Ok(json!("ready")))).await?;
+    while let Some(line) = lines.next_line().await? {
+        let Request { id, agent, op } = serde_json::from_str(&line)?;
+        let result = match op {
+            Operation::SendMessage { body } => bus.send(&agent, body).map(|v| json!(v)),
+            Operation::ReadInbox { after_id } => bus.read(&agent, None, after_id).map(|v| json!(v)),
+            Operation::ReadMessageBoards { board, after_id } => {
+                bus.read(&agent, Some(&board), after_id).map(|v| json!(v))
+            }
+            Operation::Chat { body } => match bus.index(&agent) {
+                Err(e) => Err(e),
+                Ok(index) => {
+                    // Stable assignment keeps the entire turn on the same replica.
+                    let replica = replicas[index % replicas.len()].clone();
+                    let output = tx.clone();
+                    tokio::spawn(async move {
+                        let result = replica
+                            .chat(body)
+                            .await
+                            .map_err(|e| format!("inference failed: {e}"));
+                        let _ = output.send(reply(id, result)).await;
+                    });
+                    continue;
+                }
+            },
+        };
+        tx.send(reply(id, result)).await?;
+    }
+    drop(tx);
+    output.await??;
+    Ok(())
+}
