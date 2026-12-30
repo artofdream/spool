@@ -1,4 +1,11 @@
 const paths = {
+ plus:'<path d="M12 5v14M5 12h14"/>',
+ up:'<path d="M12 20V4m-7 7 7-7 7 7" stroke-width="2.3"/>',
+ diagonal:'<path d="M5 19 19 5H6m13 0v13"/>',
+ down:'<path d="m6 9 6 6 6-6"/>',
+ clip:'<path d="m20 11-8 8a6 6 0 0 1-8.5-8.5l8-8a4 4 0 0 1 5.7 5.7l-8 8a2 2 0 1 1-2.85-2.85l7.2-7.2"/>',
+ peers:'<circle cx="12" cy="5" r="3"/><circle cx="5" cy="18" r="3"/><circle cx="19" cy="18" r="3"/><path d="M10.5 8 6.5 15M13.5 8l4 7M8 18h8"/>',
+ tree:'<rect x="9" y="2" width="6" height="6" rx="1.5"/><rect x="2" y="16" width="6" height="6" rx="1.5"/><rect x="16" y="16" width="6" height="6" rx="1.5"/><path d="M12 8v4M5 16v-4h14v4"/>',
  grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
  clock:'<path d="M3 5v5h5M4 9a9 9 0 1 1 0 7M12 7v5l3 2"/>',
  help:'<circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 5.4 1.8c-1 1.2-2.4 1.2-2.4 3M12 17h.01"/>',

@@ -25,3 +25,40 @@ agents:
   - id: horizon
     name: Horizon
     focus: Consider the time left for the YES condition to be met under the rules.
+
+# The chat accepts a protocol name and a population. Prompts, models and
+# permissions are trusted server settings. Restart Spool after editing.
+chat:
+  default_protocol: peer_to_peer
+  peer_to_peer:
+    agents: 16
+  hierarchical:
+    managers: 2
+    workers: 8
+    # Read team research in addition to the management board.
+    inspect_worker_boards: false
+    roles:
+      orchestrator:
+        model: Qwen/Qwen3.5-9B
+        system_prompt: >-
+          You lead the research. Give managers a concrete investigation plan.
+          Reconcile their estimates, identify the main uncertainty and answer the user.
+        direct_messages: true
+        read_boards: true
+        post_boards: true
+      manager:
+        model: Qwen/Qwen3.5-2B
+        system_prompt: >-
+          Assign your team a precise evidence check. Weigh the worker reports and
+          explain any disagreement before reporting your own estimate to the lead.
+        direct_messages: true
+        read_boards: true
+        post_boards: true
+      worker:
+        model: Qwen/Qwen3-0.6B
+        system_prompt: >-
+          Investigate the assigned claim using the supplied market data.
+          Give an independent estimate with one specific supporting observation.
+        direct_messages: true
+        read_boards: true
+        post_boards: true

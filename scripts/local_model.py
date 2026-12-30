@@ -1,5 +1,6 @@
 """Optional CPU demo setup on Linux x86-64. No files are installed system-wide."""
 
+import argparse
 import hashlib
 import platform
 import tarfile
@@ -30,6 +31,13 @@ def digest(path):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--hierarchical",
+        action="store_true",
+        help="Also download 9B orchestrator and 0.6B worker weights",
+    )
+    args = parser.parse_args()
     if (platform.system(), platform.machine()) != ("Linux", "x86_64"):
         raise SystemExit(
             "This bundled CPU runtime requires Linux x86-64. Set VLLM_BASE_URL for an existing server."
@@ -40,6 +48,19 @@ if __name__ == "__main__":
         LOCAL / "qwen.gguf",
         "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
     )
+    if args.hierarchical:
+        download(
+            "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/"
+            "3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf",
+            LOCAL / "orchestrator.gguf",
+            "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+        )
+        download(
+            "https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/resolve/"
+            "50968a4468ef4233ed78cd7c3de230dd1d61a56b/Qwen3-0.6B-Q4_K_M.gguf",
+            LOCAL / "worker.gguf",
+            "ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a",
+        )
     bundle = LOCAL / "llama.tar.gz"
     download(
         LLAMA,

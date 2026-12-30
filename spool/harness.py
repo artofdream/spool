@@ -62,7 +62,7 @@ class Spool:
 
     @classmethod
     @asynccontextmanager
-    async def start(cls, log, ids, policy, base_url, *, slots=None):
+    async def start(cls, log, ids, policy, base_url, *, slots=None, model_routes=None):
         binary = Path(os.environ.get("SPOOL_BIN", ROOT / "target/debug/spool"))
         if not binary.exists() and "SPOOL_BIN" not in os.environ:
             binary = ROOT / "target/release/spool"
@@ -85,6 +85,8 @@ class Spool:
         reader = None
         try:
             config = {"agents": ids, "policy": policy}
+            if model_routes is not None:
+                config["model_routes"] = model_routes
             proc.stdin.write(json.dumps(config).encode() + b"\n")
             ready = await asyncio.wait_for(proc.stdout.readline(), 15)
             if not ready or json.loads(ready).get("result") != "ready":

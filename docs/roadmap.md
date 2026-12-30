@@ -1,0 +1,13 @@
+# Swarm protocols
+
+Spool compares how agents coordinate on the same question. A harness exposes tools. A protocol assigns roles, routes messages and decides whose answers count.
+
+| Protocol | Status | How it works |
+| --- | --- | --- |
+| Peer-to-peer | Implemented | Broadcast a question. Peers check market data, exchange evidence and vote individually. |
+| Hierarchical | Implemented | One orchestrator briefs managers. Managers aggregate worker research and report back for a single decision. |
+| Debate | Planned | Opposing teams challenge each other's evidence before revising their forecasts. |
+| Recursive | Planned | Agents spawn specialists when they encounter uncertainty, within limits on depth, population and model calls. |
+| Committee | Planned | Independent groups produce competing forecasts and a judge evaluates them. |
+
+For comparisons, hold the market snapshot and question fixed. Record the models, hardware, token budget, calls, traffic by channel, elapsed time and cost. Score accuracy only after resolution. Keep the lead's decision separate from the distribution of individual estimates.

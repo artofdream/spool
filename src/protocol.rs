@@ -13,6 +13,17 @@ pub struct Policy {
     max_recipients: usize,
     max_chars: usize,
     max_read: usize,
+    // Omitted for legacy swarms. When present every identity needs an entry.
+    access: Option<HashMap<String, Access>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Access {
+    direct: HashSet<String>,
+    read: HashSet<String>,
+    post: HashSet<String>,
+    model: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -53,10 +64,24 @@ impl<W: Write> Bus<W> {
         if n == 0 || n != agents.len() || agents.keys().any(|id| id.trim().is_empty()) {
             return Err("agent IDs must be unique and nonempty".into());
         }
+        let boards: HashMap<_, _> = policy.boards.iter().map(|b| (b.clone(), vec![])).collect();
+        if let Some(access) = &policy.access
+            && (access.len() != n
+                || access.iter().any(|(id, rules)| {
+                    !agents.contains_key(id)
+                        || rules.direct.iter().any(|to| !agents.contains_key(to))
+                        || rules
+                            .read
+                            .union(&rules.post)
+                            .any(|b| !boards.contains_key(b))
+                }))
+        {
+            return Err("invalid permissions or missing agent policy".into());
+        }
         Ok(Self {
             agents,
             inboxes: vec![vec![]; n],
-            boards: policy.boards.iter().map(|b| (b.clone(), vec![])).collect(),
+            boards,
             policy,
             sent: vec![0; n],
             log: vec![],
@@ -71,8 +96,19 @@ impl<W: Write> Bus<W> {
             .ok_or_else(|| "unknown agent".into())
     }
 
+    pub fn inference_index(&self, agent: &str, model: Option<&str>) -> Result<usize, String> {
+        let index = self.index(agent)?;
+        if let Some(access) = &self.policy.access
+            && (model.is_none() || access[agent].model.as_deref() != model)
+        {
+            return Err("model unavailable for this agent".into());
+        }
+        Ok(index)
+    }
+
     pub fn send(&mut self, sender: &str, body: Send) -> Result<&Message, String> {
         let from = self.index(sender)?;
+        let access = self.policy.access.as_ref().map(|rules| &rules[sender]);
         if self.sent[from] >= self.policy.max_sends {
             return Err("send budget exceeded".into());
         }
@@ -91,10 +127,17 @@ impl<W: Write> Bus<W> {
         // Resolve the entire address list before logging or delivering anything.
         let mut destinations = Vec::new();
         match (&body.board, &body.recipient_ids) {
-            (Some(board), None) if self.boards.contains_key(board) => {}
+            (Some(board), None) if self.boards.contains_key(board) => {
+                if access.is_some_and(|a| !a.post.contains(board)) {
+                    return Err("board posting denied".into());
+                }
+            }
             (None, Some(ids)) if !ids.is_empty() && ids.len() <= self.policy.max_recipients => {
                 let mut seen = HashSet::new();
                 for id in ids {
+                    if access.is_some_and(|a| !a.direct.contains(id)) {
+                        return Err("direct message denied".into());
+                    }
                     if id == sender || !seen.insert(id) {
                         return Err("duplicate recipient or self-send".into());
                     }
@@ -139,6 +182,15 @@ impl<W: Write> Bus<W> {
         let index = self.index(agent)?;
         let indices = match board {
             None => &self.inboxes[index],
+            Some(b)
+                if self
+                    .policy
+                    .access
+                    .as_ref()
+                    .is_some_and(|a| !a[agent].read.contains(b)) =>
+            {
+                return Err("board read denied".into());
+            }
             Some(b) => self.boards.get(b).ok_or("unknown board")?,
         };
         // IDs start at 1. Return the newest bounded window in chronological order.
@@ -157,6 +209,7 @@ mod tests {
 
     fn fixture() -> Bus<Vec<u8>> {
         let policy = Policy {
+            access: None,
             boards: vec!["research".into()],
             max_sends: 2,
             max_recipients: 2,
@@ -178,6 +231,31 @@ mod tests {
             recipient_ids: Some(ids.iter().map(|s| s.to_string()).collect()),
             board: None,
         }
+    }
+
+    #[test]
+    fn explicit_access_requires_a_complete_policy_and_checks_all_targets() {
+        let ids = vec!["a".to_string(), "b".to_string(), "c".to_string()];
+        let mut policy = fixture().policy;
+        let rule = || Access {
+            direct: HashSet::from(["b".to_string()]),
+            read: HashSet::new(),
+            post: HashSet::new(),
+            model: Some("small".into()),
+        };
+        policy.access = Some(HashMap::from([("a".into(), rule()), ("b".into(), rule())]));
+        assert!(Bus::new(ids.clone(), policy, Vec::new()).is_err());
+
+        let mut policy = fixture().policy;
+        policy.access = Some(ids.iter().map(|id| (id.clone(), rule())).collect());
+        let mut bus = Bus::new(ids, policy, Vec::new()).unwrap();
+        assert!(bus.send("a", private(&["b", "c"])).is_err());
+        assert!(bus.read("b", None, 0).unwrap().is_empty());
+        assert!(bus.writer.is_empty());
+        assert!(bus.inference_index("a", Some("large")).is_err());
+        assert!(bus.inference_index("a", None).is_err());
+        assert!(bus.inference_index("a", Some("small")).is_ok());
+        assert!(bus.send("a", private(&["b"])).is_ok());
     }
 
     #[test]

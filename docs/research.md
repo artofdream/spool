@@ -1,10 +1,10 @@
-# Research chat
+# Peer-to-peer research
 
-Follow the [demo setup](guide.md#start-the-demo) and open [Research](http://127.0.0.1:3000/research). Start with 16 agents. The local model runs on the CPU and can be slow. For larger groups, set `VLLM_BASE_URL` to a running vLLM server or a comma-separated list of replicas. The chat uses the configured model and never provisions hardware.
+Follow the [demo setup](guide.md#start-the-demo) and open [Chat](http://127.0.0.1:3000). Select **Peer-to-peer** and start with 16 agents. See [Hierarchical](protocols.md) to send a question directly to the orchestrator. The local model runs on the CPU and can be slow. For larger groups, set `VLLM_BASE_URL` to a running vLLM server or a comma-separated list of replicas. The chat uses the configured model and never provisions hardware.
 
-1. Enter a question and an HTTPS Polymarket link for a currently active binary stock market. For events with multiple thresholds, copy the link to the exact contract. Its settlement terms define YES. The NVIDIA example asks about **Data Center revenue strictly above $125B for Q4 FY2027**.
+1. Click the market name to select a contract or enter an HTTPS Polymarket link for a currently active binary stock market. For events with multiple thresholds, copy the link to the exact contract. Its settlement terms define YES. The NVIDIA example asks about **Data Center revenue strictly above $125B for Q4 FY2027**.
 2. Add relevant facts or excerpts if needed. Only the Polymarket contract is fetched. Additional links remain text. The swarm can use a single timestamped snapshot of YES quotes, order book depth and price history. Spool shares that snapshot across agents to avoid a request per agent to Polymarket.
-3. Pick a multiple of eight between 16 and 10,000. Click **Ask swarm**. The chart appears after all final answers pass validation. Search for an agent ID across both message types to see how the forecast changed.
+3. Pick a multiple of eight between 16 and 10,000. Type the question and press Enter. The chart appears after all final answers pass validation. Search for an agent ID across both message types to see how the forecast changed.
 
 ## What agents do
 
@@ -53,7 +53,7 @@ python -m spool.research --count 10000 --slots 320 --seed 102729 --out runs/nvid
 
 The CLI adds a separate review with each agent’s own initial estimate, the same review seed and no peer posts or replies. That review is never delivered to the agent making the final post. Its output is stored under `solo` in `agents.jsonl`. The chat omits this comparison. A complete 10,000-agent experiment with the control takes 60,000 model calls before retries, using shared inference replicas. It records 50,001 messages including the request. A 10,000-agent chat uses 50,000 model calls before retries.
 
-Chat sessions live under `runs/research/<id>/`. The server reopens the latest complete chat on startup. The run directory includes prompts, agent records, public messages and private exchanges. Keep it private. There is no built-in authentication. Bind to loopback or restrict access through an authenticated service.
+Chat sessions live under `runs/research/<id>/`. History lists up to 30 completed chats. The server validates the answer log before showing a saved result. The run directory includes prompts, agent records, public messages and private exchanges. Keep it private. There is no built-in authentication. Bind to loopback or restrict access through an authenticated service.
 
 ## Optional OpenRouter summary
 

@@ -583,6 +583,7 @@ async def discuss(
 
     board = Board(transcript, keys)
     metadata = {
+        "protocol": "peer_to_peer",
         "question": question,
         "notes": notes,
         "stats": board.stats,

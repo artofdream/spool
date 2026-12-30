@@ -15,6 +15,7 @@ from .chat import ResearchChat
 from .data import MarketData, Unavailable
 from .forecast import execute, new_run
 from .harness import ROOT
+from .models import LocalModels
 
 
 @web.middleware
@@ -45,7 +46,9 @@ class Demo:
             raise ValueError("This demo's exchange requires 3 to 12 agents")
         self.model = os.getenv("SPOOL_MODEL", "Qwen/Qwen3.5-2B")
         self.base_url = os.getenv("VLLM_BASE_URL")
-        self.model_process = None
+        self.local = None if self.base_url else LocalModels()
+        if self.local:
+            self.base_url = self.local.url(self.model)
         self.current = None
         self.job = None
         self.starting = asyncio.Lock()
@@ -66,63 +69,21 @@ class Demo:
             timeout=20, headers={"User-Agent": "Spool-forecast/0.1"}
         ) as http:
             self.data = MarketData(http)
-            if not self.base_url:
-                binary = ROOT / ".local/llama/llama-server"
-                weights = ROOT / ".local/qwen.gguf"
-                if not binary.exists() or not weights.exists():
-                    raise RuntimeError(
-                        "Set VLLM_BASE_URL or run python scripts/local_model.py first."
-                    )
-                self.base_url = "http://127.0.0.1:18775/v1"
-                self.model_process = await asyncio.create_subprocess_exec(
-                    binary,
-                    "--host",
-                    "127.0.0.1",
-                    "--port",
-                    "18775",
-                    "--no-ui",
-                    "--parallel",
-                    "3",
-                    "--ctx-size",
-                    "12288",
-                    "--threads",
-                    "3",
-                    "--threads-batch",
-                    "3",
-                    "--poll",
-                    "0",
-                    "--reasoning",
-                    "off",
-                    "--alias",
-                    self.model,
-                    "-m",
-                    weights,
-                )
             try:
+                if self.local:
+                    await self.local.start(self.model)
                 yield
             finally:
                 if self.job and not self.job.done():
                     self.job.cancel()
                     with suppress(asyncio.CancelledError):
                         await self.job
-                if self.model_process and self.model_process.returncode is None:
-                    self.model_process.terminate()
-                    await self.model_process.wait()
+                if self.local:
+                    await self.local.close()
 
-    async def check_ready(self):
-        if self.model_process is None:
-            return
-        async with httpx.AsyncClient(trust_env=False, timeout=2) as local:
-            for _ in range(30):
-                if self.model_process.returncode is not None:
-                    raise Unavailable(
-                        "The local model process stopped. Check the server log."
-                    )
-                with suppress(httpx.HTTPError):
-                    if (await local.get("http://127.0.0.1:18775/health")).is_success:
-                        return
-                await asyncio.sleep(0.5)
-        raise Unavailable("Local model is warming up. Please retry.")
+    async def check_ready(self, models=None):
+        if self.local:
+            await self.local.ready(models or [self.model])
 
     async def catalog(self, request):
         markets = await self.data.markets()
@@ -192,7 +153,7 @@ class Demo:
                     self.data,
                     self.directory,
                     self.base_url,
-                    slots=3 if self.model_process else None,
+                    slots=3 if self.local else None,
                 )
             )
         return web.json_response(self.current, status=202)
@@ -204,7 +165,7 @@ class Demo:
             {
                 "run": latest,
                 "model": self.model,
-                "runtime": "llama.cpp" if self.model_process else "vLLM",
+                "runtime": "llama.cpp" if self.local else "vLLM",
                 "agents": [
                     {"id": a["id"], "name": a["name"]} for a in self.settings["agents"]
                 ],
@@ -248,7 +209,7 @@ class Demo:
                 web.post("/api/runs", self.start),
                 web.get("/api/runs", self.history),
                 web.get("/api/runs/{id}", self.details),
-                web.get("/", index),
+                web.get("/dashboard", index),
                 web.static("/assets", ROOT / "web"),
             ]
         )
@@ -260,7 +221,7 @@ async def index(request):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Spool stock-forecast demo")
+    parser = argparse.ArgumentParser(description="Spool swarm chat")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", default=3000, type=int)
     args = parser.parse_args()

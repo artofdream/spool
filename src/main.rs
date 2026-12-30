@@ -2,7 +2,7 @@ mod protocol;
 use protocol::{Bus, Policy, Send};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{env, fs::File, sync::Arc, time::Duration};
+use std::{collections::HashMap, env, fs::File, sync::Arc, time::Duration};
 use tokio::{
     io::{self, AsyncBufReadExt, AsyncWriteExt, BufReader},
     sync::{Semaphore, mpsc},
@@ -29,6 +29,8 @@ enum Operation {
 struct Config {
     agents: Vec<String>,
     policy: Policy,
+    // Only the trusted host supplies endpoints, once at startup.
+    model_routes: Option<HashMap<String, String>>,
 }
 
 struct Replica {
@@ -88,16 +90,31 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .timeout(Duration::from_secs(420))
         .redirect(reqwest::redirect::Policy::none())
         .build()?;
-    let replicas: Vec<_> = env::var("VLLM_BASE_URL")?
-        .split(',')
-        .map(|base| {
-            Arc::new(Replica {
-                url: format!("{}/chat/completions", base.trim().trim_end_matches('/')),
-                slots: Semaphore::new(cap),
-                client: http.clone(),
-            })
-        })
-        .collect();
+    let mut endpoints = HashMap::new();
+    let mut routes = HashMap::new();
+    let legacy = config.model_routes.is_none();
+    let pools = match config.model_routes {
+        Some(routes) => routes,
+        None => HashMap::from([(String::new(), env::var("VLLM_BASE_URL")?)]),
+    };
+    for (model, bases) in pools {
+        let mut replicas = Vec::new();
+        for base in bases.split(',') {
+            let base = base.trim().trim_end_matches('/');
+            if base.is_empty() {
+                return Err("empty inference endpoint".into());
+            }
+            let replica = endpoints.entry(base.to_owned()).or_insert_with(|| {
+                Arc::new(Replica {
+                    url: format!("{base}/chat/completions"),
+                    slots: Semaphore::new(cap),
+                    client: http.clone(),
+                })
+            });
+            replicas.push(replica.clone());
+        }
+        routes.insert(model, replicas);
+    }
     let (tx, mut rx) = mpsc::channel::<String>(128);
     let output = tokio::spawn(async move {
         let mut out = io::stdout();
@@ -124,22 +141,32 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Operation::ReadMessageBoards { board, after_id } => {
                 bus.read(&agent, Some(&board), after_id).map(|v| json!(v))
             }
-            Operation::Chat { body } => match bus.index(&agent) {
-                Err(e) => Err(e),
-                Ok(index) => {
-                    // Stable assignment keeps the entire turn on the same replica.
-                    let replica = replicas[index % replicas.len()].clone();
-                    let output = tx.clone();
-                    tokio::spawn(async move {
-                        let result = replica
-                            .chat(body)
-                            .await
-                            .map_err(|e| format!("inference failed: {e}"));
-                        let _ = output.send(reply(id, result)).await;
-                    });
-                    continue;
+            Operation::Chat { body } => {
+                let model = body.get("model").and_then(Value::as_str);
+                let selected = if legacy { Some("") } else { model };
+                let pool = selected.and_then(|name| routes.get(name));
+                match bus.inference_index(&agent, model) {
+                    Err(e) => Err(e),
+                    Ok(index) => {
+                        let Some(replicas) = pool else {
+                            tx.send(reply(id, Err("no inference route for model".into())))
+                                .await?;
+                            continue;
+                        };
+                        // Stable assignment keeps the entire turn on the same replica.
+                        let replica = replicas[index % replicas.len()].clone();
+                        let output = tx.clone();
+                        tokio::spawn(async move {
+                            let result = replica
+                                .chat(body)
+                                .await
+                                .map_err(|e| format!("inference failed: {e}"));
+                            let _ = output.send(reply(id, result)).await;
+                        });
+                        continue;
+                    }
                 }
-            },
+            }
         };
         tx.send(reply(id, result)).await?;
     }

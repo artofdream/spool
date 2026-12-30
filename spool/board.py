@@ -19,10 +19,11 @@ def distribution(scores):
 
 
 class Board:
-    def __init__(self, path, agent_ids):
+    def __init__(self, path, agent_ids, *, private_final=False):
         expected = set(agent_ids)
         self.posts = []
         answers = {}
+        self.decision = None
         types = Counter()
         with path.open() as stream:
             for line in stream:
@@ -32,8 +33,8 @@ class Board:
                     sender = row["sender"]
                     answer = json.loads(row["message"])
                     if (
-                        row["board"] != "answers"
-                        or row["recipient_ids"]
+                        row["board"] != (None if private_final else "answers")
+                        or row["recipient_ids"] != (["user"] if private_final else [])
                         or sender not in expected
                         or sender in answers
                         or not isinstance(answer, dict)
@@ -44,6 +45,10 @@ class Board:
                     ):
                         raise ValueError("Invalid or duplicate final answer")
                     answers[sender] = answer["p"]
+                    if len(expected) == 1:
+                        self.decision = answer
+                    if private_final:
+                        continue
                 elif not row["board"] or row["recipient_ids"] or kind != "research":
                     # The user's instructions and all private messages stay out of search.
                     continue

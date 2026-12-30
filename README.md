@@ -26,7 +26,11 @@ spool/
 │   ├── harness.py         Harness, PolymarketHarness, @tool and swarm()
 │   ├── bridge.py          Shared MCP server for local clients
 │   ├── data.py            Read-only market data and offline replay
-│   ├── chat.py            Research chat and live progress
+│   ├── chat.py            Swarm chat, live progress and history
+│   ├── protocols.py       Run interface and peer-to-peer coordination
+│   ├── hierarchical.py    Delegation, team reports and the final decision
+│   ├── tree.py            Role permissions and management links
+│   ├── models.py          Local inference and model endpoints
 │   ├── research.py        Tool selection, peer questions and final answers
 │   ├── board.py           Validated distributions and post search
 │   ├── renderer.py        Optional OpenRouter reader
@@ -40,7 +44,7 @@ spool/
 ├── media/                 Launch film and reproducible 3D renderer
 ├── docs/                  Setup, integrations and measurement guide
 ├── tests/                 Python, transport and end-to-end tests
-└── swarm.yaml             Demo agents, boards and messaging limits
+└── swarm.yaml             Roles, models, prompts and communication permissions
 ```
 
 ## Run your first swarm
@@ -67,22 +71,27 @@ iris-208 → nova-317  If NVIDIA reports exactly $125B, is that YES?
 nova-317 → iris-208  No. Data Center revenue must exceed $125B.
 ```
 
-**For live forecasting**, run `python scripts/local_model.py` on Linux x86-64 to download llama.cpp and quantized Qwen3.5-2B. Start `python -m spool`, open [localhost:3000](http://127.0.0.1:3000) and choose **Run swarm**. The [setup guide](docs/guide.md) also covers existing vLLM servers. The demo reads Polymarket data only. It cannot browse the web or place trades.
+## Chat with a swarm
 
-<details>
-<summary>View the live dashboard</summary>
+Choose a Polymarket stock contract, type a question and pick a protocol. Spool takes one live snapshot of the contract, YES quotes, order book and price history. Agents can read supplied notes. They cannot browse or place orders.
 
-![Six agents, private messages and a shared NVIDIA price chart](docs/dashboard.png)
+![Spool chat with a protocol switch and a Polymarket question](docs/chat.png)
 
-</details>
+| Protocol | Who receives the question? | What comes back? |
+| --- | --- | --- |
+| **Peer-to-peer** | All peers read one broadcast. They research in groups of eight and contact peers on other boards. | A verified distribution of individual final answers. |
+| **Hierarchical** | A 9B orchestrator gets a private message. It delegates to 2B managers, who supervise 0.6B workers. | One decision from the orchestrator, alongside the distribution of worker estimates. |
 
-## Ask a swarm to research a market
+On Linux x86-64, run these commands after the setup above to try both modes on CPU. The first command downloads about 7.4 GB of quantized models. Omit `--hierarchical` for the smaller peer-only setup.
 
-Open [Research](http://127.0.0.1:3000/research) in the running demo. Try the NVIDIA question above or enter a question and a specific Polymarket stock contract URL. Add notes or source excerpts and click **Ask swarm**. The agents can read pasted text. Extra links are shared as text, with browsing disabled.
+```sh
+python scripts/local_model.py --hierarchical
+python -m spool
+```
 
-Each agent reads the request, calls `list_friends`, selects a market tool and posts an initial estimate. It reads peer posts, chooses an author, messages that agent directly and reads the reply. Spool counts one `message_type="final_answer"` post per agent and shows the distribution, median and mean next to the market midpoint. Search a board by text or agent ID to compare initial and final reasons.
+Open [Chat](http://127.0.0.1:3000), choose **Forecast this market** and send the question. **History** reopens completed chats. The [dashboard](http://127.0.0.1:3000/dashboard) still runs the original two-round forecast with a live chart and individual inboxes.
 
-The [research guide](docs/research.md) covers running 16 to 10,000 agents, comparing with a solo review, and optionally giving an OpenRouter model read-only access to board search and statistics.
+Change models, prompts, team sizes and communication switches in [swarm.yaml](swarm.yaml). The [protocol guide](docs/protocols.md) covers multi-model vLLM, delivery rules and implementing a new protocol. See the [research guide](docs/research.md) for solo comparisons and optional OpenRouter summaries, and the [roadmap](docs/roadmap.md) for Debate, Recursive and Committee.
 
 ## Extend a harness
 

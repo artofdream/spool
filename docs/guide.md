@@ -1,6 +1,6 @@
 # Spool operator guide
 
-Spool is a Rust message router and inference gateway with Python forecasting agents. The example uses one live Polymarket stock contract. Each agent makes a decision, posts to a shared board, sends its observation to two neighbors, reads both channels and makes a second decision. A run ends when every agent finishes.
+Spool is a Rust message router and inference gateway with Python forecasting agents. [Chat](protocols.md) supports two coordination protocols. The separate dashboard shown below uses one live Polymarket stock contract. Each agent makes a decision, posts to a shared board, sends its observation to two neighbors, reads both channels and makes a second decision. A run ends when every agent finishes.
 
 ![White dashboard showing a completed forecast and the live NVIDIA price](dashboard.png)
 
@@ -28,7 +28,9 @@ export SPOOL_IN_FLIGHT=32
 python -m spool
 ```
 
-Open [the dashboard](http://127.0.0.1:3000), choose **Change market**, select a stock question and click **Run swarm**. Select an agent for its private inbox and estimates. In **Messages → Board**, select the author’s **Agent ID** to inspect the agent that posted that observation. **Market data** shows the original quote and the observations behind the forecasts. **Run history** reopens saved runs. This private, single-user server has no built-in authentication. The interface permits one active forecast at a time.
+Open [Chat](http://127.0.0.1:3000) for peer-to-peer research. To run Hierarchical too, install the extra local weights with `python scripts/local_model.py --hierarchical` before starting Spool, or [configure three model endpoints](protocols.md#serve-the-models).
+
+For the original forecast, open [the dashboard](http://127.0.0.1:3000/dashboard), choose **Change market**, select a stock question and click **Run swarm**. Select an agent for its private inbox and estimates. In **Messages → Board**, select the author’s **Agent ID** to inspect the agent that posted that observation. **Market data** shows the original quote and the observations behind the forecasts. **Run history** reopens saved runs. This private, single-user server has no built-in authentication. The interface permits one active forecast at a time.
 
 ### What the numbers mean
 

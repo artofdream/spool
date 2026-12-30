@@ -2,53 +2,49 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#ffffff">
-  <title>Ask the swarm · Spool</title>
+  <title>Swarm chat · Spool</title>
   <link rel="icon" href="/assets/logo.svg">
+  <link rel="preload" href="/assets/geist.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/assets/research.css">
   <script type="module" src="/assets/research.js"></script>
 </head>
 <body>
 <header>
-  <nav><a class="logo" href="/"><img width="34" height="34" src="/assets/logo.svg" alt="">Spool</a>
-    <a href="/">Forecast</a><a href="/research" aria-current="page">Research</a>
-    <span id="model"></span>
+  <nav>
+    <a class="logo" href="/"><img width="36" height="36" src="/assets/logo.svg" alt="">Spool</a>
+    <a class="nav" href="/" aria-current="page"><i data-icon="messages"></i>Chat</a>
+    <a class="nav" href="/dashboard"><i data-icon="grid"></i>Dashboard</a>
+    <span class="gap"></span>
+    <button id="history" aria-label="Chat history" title="Chat history"><i data-icon="clock"></i><span>History</span></button>
+    <button id="new" aria-label="New chat" title="New chat"><i data-icon="plus"></i><span>New chat</span></button>
   </nav>
 </header>
 <main>
-  <section id="compose">
-    <div class="row"><div class="eyebrow">Polymarket research</div><button id="back" hidden>Back to results</button></div>
-    <h1>Ask the swarm</h1>
-    <p>Give the agents a stock market question. Each agent checks the data, talks to peers and posts a final estimate.</p>
-    <form id="ask">
-      <textarea id="question" rows="2" required maxlength="300" placeholder="What do you want the swarm to research?" aria-label="Research question"></textarea>
-      <label class="field"><span>Market</span><input type="url" required id="link" maxlength="550" placeholder="https://polymarket.com/event/…" aria-label="Polymarket link"></label>
-      <details id="extra">
-        <summary>Add context or links</summary>
-        <textarea rows="3" id="notes" maxlength="550" placeholder="Paste facts or excerpts here. Extra links are shared as text." aria-label="Additional links and notes"></textarea>
-      </details>
-      <div class="row foot">
-        <label class="count"><input type="number" id="agents" min="16" max="10000" step="8" value="16" required> agents</label>
-        <button class="primary" id="send" disabled>Ask swarm <span aria-hidden="true">↑</span></button>
-      </div>
-    </form>
-    <div class="row small"><span>Read-only Polymarket data · No web browsing</span><button id="example">Use NVIDIA example</button></div>
+  <section id="intro">
+    <canvas id="mesh" aria-hidden="true"></canvas>
+    <h1>Ask the <span>swarm</span></h1>
   </section>
-  <div id="error" role="alert" hidden></div>
+  <section id="thread" aria-label="Earlier turns" hidden></section>
   <section id="reply" hidden>
-    <div class="row"><div class="eyebrow" id="label"></div><button id="again">Ask another question</button></div>
-    <h1 id="asked"></h1>
-    <div class="meta"><a id="contract" target="_blank" rel="noopener noreferrer"></a> <span id="when"></span></div>
-    <p id="context"></p>
-    <section id="activity" aria-live="polite">
+    <div class="user"><div>
+      <p id="asked"></p><p id="context"></p>
+      <a id="contract" target="_blank" rel="noopener noreferrer"></a>
+    </div></div>
+    <div class="identity"><img src="/assets/logo.svg" width="30" height="30" alt="">
+      <strong id="label"></strong><span id="when"></span>
+    </div>
+    <section id="activity" aria-live="polite" class="panel">
       <div class="row"><strong id="phase"></strong><span id="amount"></span></div>
       <progress id="progress" max="1" value="0"></progress>
       <p id="explain"></p>
     </section>
+    <p id="answer" aria-live="polite"></p>
     <div id="result" hidden>
+      <button id="followup"><i data-icon="messages"></i>Ask a follow-up</button>
       <section class="panel" aria-label="Final answer distribution">
-        <div class="row"><h2>Final answers</h2><span class="verified" id="verified"></span></div>
+        <div class="row"><h2 id="distribution">Final answers</h2><span class="verified" id="verified"></span></div>
         <div class="plot">
           <div class="metric">
             <p>Mean probability of YES</p>
@@ -64,7 +60,7 @@
           </div>
         </div>
         <div class="share" id="split"></div>
-        <p id="limits">Agents share one model and market snapshot. Agreement alone cannot establish forecast accuracy.</p>
+        <p id="limits">The forecasts share a market snapshot. Agreement alone cannot establish forecast accuracy.</p>
         <details id="breakdown"><summary>Research activity</summary><div id="operations"></div></details>
         <div id="render" hidden>
           <p id="disclosure"></p>
@@ -72,7 +68,7 @@
           <p id="summary"></p>
         </div>
       </section>
-      <section id="boards">
+      <section id="boards" class="panel">
         <div class="row filters"><h2>Message boards</h2>
           <div class="row">
             <input id="find" type="search" maxlength="120" aria-label="Search boards" placeholder="Search posts or agent IDs">
@@ -83,7 +79,57 @@
         <div class="row paging"><small id="matches"></small><div><button id="prev">Previous</button><button id="next">Next</button></div></div>
       </section>
     </div>
+
+  </section>
+  <div id="error" role="alert" hidden></div>
+  <section id="compose" aria-label="Swarm chat">
+    <div class="modes" role="group" aria-label="Communication protocol">
+      <button id="peer_to_peer" aria-pressed="true"><i data-icon="peers"></i>Peer-to-peer</button>
+      <button id="hierarchical" aria-pressed="false"><i data-icon="tree"></i>Hierarchical</button>
+    </div>
+    <p id="route" aria-live="polite">Broadcast your question to the entire swarm.</p>
+    <form id="ask">
+      <button type="button" id="market" aria-label="Choose Polymarket contract" aria-haspopup="dialog">
+        <span id="ticker">NVDA</span><span id="marketName">Choose a Polymarket contract</span>
+        <i data-icon="down"></i>
+      </button>
+      <textarea id="question" rows="2" required maxlength="300" placeholder="Ask a question about this market…" aria-label="Your question"></textarea>
+      <textarea id="notes" rows="3" maxlength="550" placeholder="Paste facts or excerpts. The swarm can read text, but cannot open extra links." aria-label="Additional notes" hidden></textarea>
+      <div class="row foot">
+        <button id="extra" type="button" aria-expanded="false" aria-controls="notes"><i data-icon="clip"></i><span id="contextLabel">Add context</span></button>
+        <button id="population" type="button" aria-haspopup="dialog"><i data-icon="agents"></i><span id="count"></span><i data-icon="down"></i></button>
+        <span class="gap"></span>
+        <button class="send" id="send" disabled aria-label="Send question" title="Send question (Enter)"><i data-icon="up"></i></button>
+      </div>
+    </form>
+    <div class="examples" id="suggestions">
+      <button id="example"><i data-icon="diagonal"></i>Forecast this market</button>
+      <button data-prompt="What does the order book suggest about the odds of YES?"><i data-icon="diagonal"></i>Analyze order depth</button>
+      <button data-prompt="What could make the current midpoint misleading? Give your YES estimate."><i data-icon="diagonal"></i>Challenge the odds</button>
+    </div>
+    <p id="safety"><i data-icon="poly"></i>Polymarket data only <span>·</span> No trading or web search</p>
   </section>
 </main>
+
+<dialog id="markets" aria-labelledby="marketTitle">
+  <div class="row"><h2 id="marketTitle">Choose a market</h2><button class="close" aria-label="Close"><i data-icon="close"></i></button></div>
+  <form id="setLink"><label for="link">Polymarket stock contract link</label>
+    <div class="row"><input id="link" type="url" maxlength="550" required placeholder="https://polymarket.com/event/…">
+      <button class="primary">Use link</button></div>
+  </form>
+  <h3>Stock markets</h3><div id="catalog"></div>
+</dialog>
+<dialog id="settings" aria-labelledby="peopleTitle">
+  <div class="row"><h2 id="peopleTitle">Swarm settings</h2><button class="close" aria-label="Close"><i data-icon="close"></i></button></div>
+  <form id="setCount">
+    <div class="row"><label id="sizeLabel" for="agents">Agents</label><input type="number" id="agents" required></div>
+    <p id="bounds"></p><div id="roles"></div>
+    <button class="primary">Apply</button>
+  </form>
+</dialog>
+<dialog id="recent" aria-labelledby="recentTitle">
+  <div class="row"><h2 id="recentTitle">Chat history</h2><button class="close" aria-label="Close"><i data-icon="close"></i></button></div>
+  <div id="chats"></div>
+</dialog>
 </body>
 </html>
