@@ -1,5 +1,17 @@
-"""Spool's public Python tools and the local swarm context manager."""
+"""Run a task with Swarm, or build a custom agent loop with swarm()."""
 
+from .api import Swarm, TaskResult
 from .harness import Harness, PolymarketHarness, swarm, tool
+from .market_task import PolymarketTask
+from .task import Task
 
-__all__ = ["Harness", "PolymarketHarness", "swarm", "tool"]
+__all__ = [
+    "Harness",
+    "PolymarketHarness",
+    "PolymarketTask",
+    "Swarm",
+    "Task",
+    "TaskResult",
+    "swarm",
+    "tool",
+]

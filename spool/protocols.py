@@ -7,19 +7,22 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import cached_property
 from pathlib import Path
 from typing import Protocol
 
 from .board import Board
 from .data import Replay
-from .harness import Harness, PolymarketHarness, Spool
-from .research import SIZE, Usage, discuss
+from .harness import Harness, Spool
+from .market_task import PolymarketTask
+from .research import SIZE, Usage, discuss, generate
 from .roles import PeerRole, Role
+from .task import Task
 
 
 @dataclass(frozen=True)
 class Run:
-    data: Replay
+    data: Replay | Task
     directory: Path
     question: str
     notes: str
@@ -29,6 +32,22 @@ class Run:
     backend: str
     progress: Callable[[str, int, int], None]
     seed: int = 102729
+
+    @cached_property
+    def task(self):
+        if isinstance(self.data, Task):
+            return self.data
+        return PolymarketTask(self.data, question=self.question)
+
+    @property
+    def text(self):
+        return not isinstance(self.task, PolymarketTask)
+
+    def request_text(self):
+        parts = [self.question, self.notes]
+        if not self.text:
+            parts.insert(1, self.task.data.market["url"])
+        return "\n".join(parts).strip()
 
 
 class SwarmProtocol(Protocol):
@@ -55,15 +74,15 @@ class SwarmProtocol(Protocol):
 class Participants(dict):
     """Bind tools only after the router admits the identity to this run."""
 
-    def __init__(self, bus, data, observe):
+    def __init__(self, bus, task, observe):
         super().__init__(user=Harness("user", bus))
-        self.bus, self.data, self.observe = bus, data, observe
+        self.bus, self.task, self.observe = bus, task, observe
 
     def bind(self, key, *, researcher):
         if key in self:
             raise ValueError("Duplicate participant")
         self[key] = (
-            PolymarketHarness(key, self.bus, self.data.market, self.data, self.observe)
+            self.task.researcher(key, self.bus, self.observe)
             if researcher
             else Harness(key, self.bus, self.observe)
         )
@@ -109,7 +128,7 @@ class RoleProtocol:
         ) as bus:
             bus.metrics = usage
             bus.backend = request.backend
-            tools = Participants(bus, request.data, observe)
+            tools = Participants(bus, request.task, observe)
             for key in network.roles:
                 tools.bind(key, researcher=key in researchers)
             study = discussion(request, network, bus, tools)
@@ -131,6 +150,9 @@ class RoleProtocol:
             completed=datetime.now(UTC).isoformat(),
             clock_s=round(time.monotonic() - begin, 3),
         )
+        if request.text:
+            meta["answer_format"] = "text"
+            meta["choices"] = request.task.choices
         board, result = self.results(request.directory, meta)
         meta.update(stats=board.stats, **result)
         (request.directory / "metadata.json").write_text(json.dumps(meta, indent=2))
@@ -142,6 +164,34 @@ class StagedDiscussion:
     def __init__(self, request, network, bus, tools):
         self.run, self.network, self.bus, self.tools = request, network, bus, tools
         self.timings = {}
+
+    async def respond(
+        self,
+        key,
+        prompt,
+        index,
+        *,
+        assess=False,
+        budget=None,
+        neutral=False,
+        final=False,
+    ):
+        """One text response using the same assigned model, gateway and budget."""
+        role = self.network.roles[key]
+        system, content, kind = self.run.task.response(
+            None if neutral else role, f"You are {key}. {prompt}", assess=assess
+        )
+        return await generate(
+            self.bus,
+            key,
+            role.model,
+            system,
+            content,
+            kind,
+            self.run.seed + index,
+            budget=budget,
+            choices=self.run.task.choices if final else (),
+        )
 
     async def stage(self, name, jobs, action):
         start = time.monotonic()
@@ -190,7 +240,7 @@ class PeerToPeerProtocol:
 
     async def run(self, request):
         await discuss(
-            request.data,
+            request.task,
             request.directory,
             self.routes[self.role.model] if self.routes else request.base_url,
             count=request.size,
@@ -208,7 +258,12 @@ class PeerToPeerProtocol:
     def results(path, meta):
         ids = [f"agent-{i:05d}" for i in range(meta["agents"])]
         private = meta.get("private_final", False)
-        return Board(path / "messages.jsonl", ids, private_final=private), {
+        return Board(
+            path / "messages.jsonl",
+            ids,
+            private_final=private,
+            text=meta.get("answer_format") == "text",
+        ), {
             "private_final": private,
             "channels": meta.get("channels", {"peer": PeerRole().channels}),
             "models": {"peer": meta["model"]},

@@ -38,7 +38,7 @@ chat:
     agents: 16
     model: Qwen/Qwen3.5-2B
     system_prompt: >-
-      You are a research agent. Forecast YES for the exact Polymarket contract below.
+      You are a research agent. Check the evidence before forming an independent answer.
     direct_messages: true
     read_boards: true
     post_boards: true
@@ -53,7 +53,7 @@ chat:
         model: Qwen/Qwen3.5-9B
         system_prompt: >-
           You lead the research. Give managers a concrete investigation plan.
-          Reconcile their estimates, identify the main uncertainty and answer the user.
+          Reconcile their findings, identify the main uncertainty and answer the user.
         direct_messages: true
         read_boards: true
         post_boards: true
@@ -61,15 +61,15 @@ chat:
         model: Qwen/Qwen3.5-2B
         system_prompt: >-
           Assign your team a precise evidence check. Weigh the worker reports and
-          explain any disagreement before reporting your own estimate to the lead.
+          explain any disagreement before reporting your conclusion to the lead.
         direct_messages: true
         read_boards: true
         post_boards: true
       worker:
         model: Qwen/Qwen3-0.6B
         system_prompt: >-
-          Investigate the assigned claim using the supplied market data.
-          Give an independent estimate with one specific supporting observation.
+          Investigate the assigned claim using the supplied evidence.
+          Give an independent answer with one specific supporting observation.
         direct_messages: true
         read_boards: true
         post_boards: true
@@ -82,16 +82,16 @@ chat:
       pro:
         model: Qwen/Qwen3.5-2B
         system_prompt: >-
-          Make the strongest evidence-based case for YES. Challenge the NO
-          argument and acknowledge any weakness in your own evidence.
+          Make the strongest case for the leading explanation. Challenge
+          the alternative and acknowledge weaknesses in your own evidence.
         direct_messages: true
         read_boards: true
         post_boards: true
       con:
         model: Qwen/Qwen3.5-2B
         system_prompt: >-
-          Make the strongest evidence-based case for NO. Challenge the YES
-          argument and acknowledge any weakness in your own evidence.
+          Develop the strongest alternative explanation. Challenge assumptions
+          behind the leading case and acknowledge weaknesses in your evidence.
         direct_messages: true
         read_boards: true
         post_boards: true
@@ -106,16 +106,16 @@ chat:
       lead:
         model: Qwen/Qwen3.5-2B
         system_prompt: >-
-          Forecast the contract. Identify a gap in your evidence and ask a
-          specific market question. Weigh specialist reports when available.
+          Identify a gap in your evidence and ask a specific question.
+          Weigh specialist reports when available and decide.
         direct_messages: true
         read_boards: true
         post_boards: true
       specialist:
         model: Qwen/Qwen3.5-2B
         system_prompt: >-
-          Investigate the parent's question using your assigned market signal.
-          Describe remaining uncertainty and report your own YES estimate.
+          Investigate the parent's question using your assigned evidence.
+          Describe remaining uncertainty and report your own answer.
         direct_messages: true
         read_boards: true
         post_boards: true
@@ -123,22 +123,20 @@ chat:
     # Members are split evenly. Each group gets one additional delegate.
     groups: 3
     members: 9
-    focuses:
-      - Check the exact settlement terms and the threshold.
-      - Assess liquidity and how much to trust the current quote.
-      - Look for changes in recent prices and volume.
+    # By default the task supplies each group's focus. To override, add
+    # focuses: ["Check assumptions.", "Check sources.", "Test alternatives."]
     roles:
       member:
         model: Qwen/Qwen3.5-2B
         system_prompt: >-
-          Form an independent estimate. Explain how the observation affects it.
+          Form an independent answer. Explain how the observation affects it.
         direct_messages: true
         read_boards: true
         post_boards: true
       delegate:
         model: Qwen/Qwen3.5-2B
         system_prompt: >-
-          Reconcile your group's research. Submit one competing forecast
+          Reconcile your group's research. Submit one competing conclusion
           with its strongest supporting observation.
         direct_messages: true
         read_boards: true
@@ -146,8 +144,8 @@ chat:
       judge:
         model: Qwen/Qwen3.5-2B
         system_prompt: >-
-          Evaluate the reasoning behind every group forecast.
-          Give a final YES probability and explain your judgment.
+          Evaluate the reasoning behind every group conclusion.
+          Give a final answer and explain your judgment.
         direct_messages: true
         read_boards: true
         post_boards: true

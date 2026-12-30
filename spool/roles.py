@@ -35,7 +35,7 @@ class PeerRole(Role):
     """Defaults also support the original agent-count-only YAML and research CLI."""
 
     model: str = "Qwen/Qwen3.5-2B"
-    system_prompt: str = "You are a research agent. Forecast YES for the exact Polymarket contract below."
+    system_prompt: str = "You are a research agent. Check the evidence before forming an independent answer."
     direct_messages: bool = True
     read_boards: bool = True
     post_boards: bool = True

@@ -2,7 +2,8 @@
 
 import asyncio
 import os
-from contextlib import suppress
+import socket
+from contextlib import ExitStack, suppress
 from typing import ClassVar
 
 import httpx
@@ -19,8 +20,16 @@ class LocalModels:
         "Qwen/Qwen3-0.6B": ("worker", 18777, 3),
     }
 
-    def __init__(self):
+    def __init__(self, *, private_ports=False):
         self.processes = {}
+        self.ports = {model: spec[1] for model, spec in self.files.items()}
+        if private_ports:
+            # A Python task must not share a long-running chat or bridge's ports.
+            with ExitStack() as stack:
+                for model in self.files:
+                    sock = stack.enter_context(socket.socket())
+                    sock.bind(("127.0.0.1", 0))
+                    self.ports[model] = sock.getsockname()[1]
 
     def available(self, model):
         if model not in self.files:
@@ -33,7 +42,7 @@ class LocalModels:
             raise ValueError(
                 f"No local weights for {model}. Set VLLM_BASE_URL to use a custom model."
             )
-        return f"http://127.0.0.1:{self.files[model][1]}/v1"
+        return f"http://127.0.0.1:{self.ports[model]}/v1"
 
     async def start(self, model):
         if not self.available(model):
@@ -42,13 +51,13 @@ class LocalModels:
             )
         if model in self.processes and self.processes[model].returncode is None:
             return
-        name, port, slots = self.files[model]
+        name, _, slots = self.files[model]
         self.processes[model] = await asyncio.create_subprocess_exec(
             ROOT / ".local/llama/llama-server",
             "--host",
             "127.0.0.1",
             "--port",
-            str(port),
+            str(self.ports[model]),
             "--no-ui",
             "--cache-ram",
             "256",

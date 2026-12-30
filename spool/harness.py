@@ -109,6 +109,14 @@ def tool(method):
     return method
 
 
+def decorated_tools(obj):
+    return {
+        name: getattr(obj, name)
+        for name in dir(type(obj))
+        if getattr(getattr(type(obj), name), "is_tool", False)
+    }
+
+
 class Harness:
     """One host-assigned agent identity. The caller cannot supply a sender or inbox owner."""
 
@@ -117,13 +125,13 @@ class Harness:
         self._bus = bus
         self._observe = observe
 
+    @property
+    def agent_id(self):
+        return self._id
+
     @cached_property
     def tools(self):
-        return {
-            name: getattr(self, name)
-            for name in dir(type(self))
-            if getattr(getattr(type(self), name), "is_tool", False)
-        }
+        return decorated_tools(self)
 
     async def call(self, name, **args):
         fn = self.tools.get(name)

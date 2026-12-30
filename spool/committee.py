@@ -1,17 +1,24 @@
 """Isolated research groups submit competing forecasts to a single judge."""
 
-from .board import distribution
+from .board import summarize
+from .market_task import FOCI
 from .protocols import RoleProtocol
 from .reports import (
-    ForecastDiscussion,
+    ReportDiscussion,
     Transcript,
     digest,
     encode,
     estimate,
     request_text,
 )
-from .research import FOCI
 from .roles import Channel, broadcast_permissions, delivery_policy
+
+MARKET_FOCUSES = [
+    "Check the exact settlement terms and the threshold.",
+    "Assess liquidity and how much to trust the current quote.",
+    "Look for changes in recent prices and volume.",
+    *FOCI[3:],
+]
 
 
 def groups_for(groups, members):
@@ -94,8 +101,9 @@ class CommitteeProtocol(RoleProtocol):
             raise ValueError("Configure member, delegate and judge roles.")
         super().__init__(roles, routes)
         self.groups, self.members = groups, members
-        if focuses is None:
-            focuses = FOCI[:groups]
+        self.default_focuses = focuses is None
+        if self.default_focuses:
+            focuses = MARKET_FOCUSES[:groups]
         if (
             not isinstance(focuses, list)
             or len(focuses) != groups
@@ -145,11 +153,15 @@ class CommitteeProtocol(RoleProtocol):
         }
 
     async def run(self, request):
-        net = Committee(self.groups, request.size, self.roles, self.focuses)
+        focuses = self.focuses
+        if request.text and self.default_focuses:
+            focuses = [request.task.focus(i) for i in range(self.groups)]
+        net = Committee(self.groups, request.size, self.roles, focuses)
         await self.run_roles(request, net, Discussion, {key for key, _ in net.members})
 
     @staticmethod
     def results(path, meta):
+        prose = meta.get("answer_format") == "text"
         net = CommitteePlan(meta["groups"], meta["members"], meta["channels"])
         if meta["agents"] != len(net.positions):
             raise ValueError("Invalid committee population")
@@ -170,12 +182,12 @@ class CommitteeProtocol(RoleProtocol):
                 sent, text = trace.take(
                     net.reports[delegate], key, delegate, "research", after=ready[key]
                 )
-                estimate(text)
+                estimate(text, text=prose)
                 ready[delegate] = max(ready[delegate], sent)
             sent, text = trace.take(
                 net.proposals, delegate, "judge", "proposal", after=ready[delegate]
             )
-            forecasts[delegate] = estimate(text)["p"]
+            forecasts[delegate] = estimate(text, text=prose)["text" if prose else "p"]
             ready["judge"] = max(ready["judge"], sent)
         return trace.finish(
             meta,
@@ -185,11 +197,11 @@ class CommitteeProtocol(RoleProtocol):
             groups=meta["groups"],
             members=meta["members"],
             forecasts=forecasts,
-            committee_stats=distribution(list(forecasts.values())),
+            committee_stats=summarize(list(forecasts.values()), text=prose),
         )
 
 
-class Discussion(ForecastDiscussion):
+class Discussion(ReportDiscussion):
     async def request_for(self, key):
         channel = self.network.requests[key]
         if channel.direct:
@@ -202,8 +214,8 @@ class Discussion(ForecastDiscussion):
     async def research(self, item, i):
         key, delegate = item
         request = await self.request_for(key)
-        signal = await self.observation(key, i)
-        answer = await self.forecast(
+        signal = await self.observation(key, i, request)
+        answer = await self.respond(
             key,
             f"Request: {request}\nGroup focus: {self.network.focus[delegate]}\n{signal}",
             i,
@@ -218,10 +230,15 @@ class Discussion(ForecastDiscussion):
         reports = await net.reports[key].receive(
             self.tools[key], net.groups[key], "research"
         )
-        proposal = await self.forecast(
+        action = (
+            "Give your group's conclusion."
+            if self.run.text
+            else "Forecast for your group."
+        )
+        proposal = await self.respond(
             key,
             f"Request: {request}\nGroup focus: {net.focus[key]}\n"
-            f"Forecast for your group. Address disagreement.\n{digest(reports)}",
+            f"{action} Address disagreement.\n{digest(reports, text=self.run.text)}",
             len(net.members) + i,
         )
         await net.proposals.send(
@@ -235,13 +252,20 @@ class Discussion(ForecastDiscussion):
         # The group limit is small enough to include every rationale verbatim.
         cases = []
         for number, delegate in enumerate(net.groups, 1):
-            row = estimate(proposals[delegate])
-            cases.append(f"Group {number} gives {row['p']}% YES. {row['text']}")
-        decision = await self.forecast(
+            row = estimate(proposals[delegate], text=self.run.text)
+            prefix = (
+                f"Group {number}: "
+                if self.run.text
+                else f"Group {number} gives {row['p']}% YES. "
+            )
+            cases.append(prefix + row["text"])
+        action = "Weigh each conclusion" if self.run.text else "Weigh each forecast"
+        decision = await self.respond(
             key,
-            f"Request: {request}\nWeigh each forecast by the strength of its evidence. "
+            f"Request: {request}\n{action} by the strength of its evidence. "
             "Explain which evidence matters most.\n" + "\n".join(cases),
             len(net.positions) - 1,
+            final=True,
         )
         await self.publish(key, decision)
 

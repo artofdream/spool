@@ -1,6 +1,8 @@
 # Swarm protocols
 
-[Chat](http://127.0.0.1:3000) runs one question at a time. A protocol chooses the participants, routes the request, schedules model calls and verifies the result. A harness binds each identity to its tools. The Rust router checks model assignments and message delivery.
+A protocol chooses the participants, routes the request, schedules model calls and verifies the result. A harness binds each identity to its tools. The Rust router checks model assignments and message delivery.
+
+Use the [Python task guide](tasks.md) to run any protocol with your own evidence, tools and evaluator. The examples below describe the Polymarket workflow in [Chat](http://127.0.0.1:3000), which runs one question at a time.
 
 ## Choose a protocol
 
@@ -244,8 +246,8 @@ Use a new name for a different turn order or voting rule. This lets Spool replay
 
 1. **Define the roles.** Copy [relay.py](../spool/relay.py) to `spool/my_protocol.py`. Rename `RelayProtocol` to `MyProtocol`, set `name = "my_protocol"` and change the label in `settings()`. The [Role](../spool/roles.py) class validates the model ID, prompt and three channel flags. Keep credentials and private prompts out of `settings()` because the browser receives that dictionary.
 2. **Choose who can talk.** Adapt `RelayNetwork` to assign IDs and models. In `policy()`, pass the voter IDs to `broadcast_permissions`. Use `Channel.between` to agree on a route and `Channel.allow` to grant just that route to Rust. Set the maximum reads and sends for the busiest agent. Count both sends when a report travels by DM and board.
-3. **Choose the turn order.** In `execute()`, await each `stage(name, jobs, action)` before the next stage reads its output. Use `Channel.send` and `Channel.receive` for handoffs. `run_roles` supplies market tools only to the agent IDs passed in `researchers`. The [protocol interface](../spool/protocols.py) also supports a custom `run(request)` without the staged helper.
-4. **Define a valid result.** In `participants(size)`, reject invalid populations before inference. In `results(path, meta)`, reconstruct the expected voters from saved metadata. [Board](../spool/board.py) requires one `final_answer` per voter with a JSON integer `p` from 0 to 100 and a nonempty `text` reason. An extra, duplicate or missing voter invalidates the run.
+3. **Choose the turn order.** In `execute()`, await each `stage(name, jobs, action)` before the next stage reads its output. Use `Channel.send` and `Channel.receive` for handoffs. `run_roles` supplies task tools only to the IDs passed in `researchers`. Use `await self.run.task.observation(self.tools[key], index, assignment)` to gather evidence. Use `await self.respond(key, prompt, index, final=True)` for a final vote. See [the protocol interface](../spool/protocols.py).
+4. **Define a valid result.** In `participants(size)`, reject invalid populations before inference. In `results(path, meta)`, reconstruct the expected voters from saved metadata. Pass `text=meta.get("answer_format") == "text"` to [Board](../spool/board.py). A text vote must have a nonempty `text` field. Polymarket votes also include an integer `p` from 0 to 100. An extra, duplicate or missing voter invalidates the run.
 5. **Register it.** Add the following import and registration in [runner.py](../spool/runner.py), placing the assignment after the existing `PROTOCOLS` definition. If the module is imported there, include `"spool/my_protocol.py"` in [the worker file list](../scripts/hf_jobs.py) so the Hugging Face worker can also import the registry.
 
 ```python

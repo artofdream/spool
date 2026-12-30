@@ -1,6 +1,8 @@
 # Spool operator guide
 
-Spool is a Rust message router and inference gateway with Python forecasting agents. [Chat](protocols.md) supports Peer-to-peer, Hierarchical, Debate, Recursive and Committee. The separate dashboard shown below uses one live Polymarket stock contract. Each agent makes a decision, posts to a shared board, sends its observation to two neighbors, reads both channels and makes a second decision. A run ends when every agent finishes.
+Start with the [task guide](tasks.md) to run your own question, tools and evaluator from Python. This guide covers the live Polymarket app and hardware benchmarks.
+
+Spool routes messages and inference requests in Rust. Python runs the agents. [Chat](protocols.md) supports Peer-to-peer, Hierarchical, Debate, Recursive and Committee. The separate dashboard shown below uses one live Polymarket stock contract. Each agent makes a decision, posts to a shared board, sends its observation to two neighbors, reads both channels and makes a second decision. A run ends when every agent finishes.
 
 ![White dashboard showing a completed forecast and the live NVIDIA price](dashboard.png)
 

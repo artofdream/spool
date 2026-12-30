@@ -18,6 +18,22 @@ def distribution(scores):
     }
 
 
+def summarize(values, *, text=False):
+    if text:
+        return {"count": len(values), "counts": dict(Counter(values))}
+    return distribution(values)
+
+
+def text_answer(answer):
+    return (
+        isinstance(answer, dict)
+        and answer.keys() == {"text"}
+        and isinstance(answer["text"], str)
+        and bool(answer["text"].strip())
+        and len(answer["text"]) <= 384
+    )
+
+
 class Board:
     def __init__(
         self,
@@ -27,6 +43,7 @@ class Board:
         private_final=False,
         private_senders=(),
         public_types=("research",),
+        text=False,
     ):
         expected = set(agent_ids)
         self.posts = []
@@ -48,13 +65,19 @@ class Board:
                         or sender not in expected
                         or sender in answers
                         or not isinstance(answer, dict)
-                        or type(answer.get("p")) is not int
-                        or not 0 <= answer["p"] <= 100
                         or not isinstance(answer.get("text"), str)
                         or not answer["text"].strip()
+                        or (text and not text_answer(answer))
+                        or (
+                            not text
+                            and (
+                                type(answer.get("p")) is not int
+                                or not 0 <= answer["p"] <= 100
+                            )
+                        )
                     ):
                         raise ValueError("Invalid or duplicate final answer")
-                    answers[sender] = answer["p"]
+                    answers[sender] = answer["text"].strip() if text else answer["p"]
                     if len(expected) == 1:
                         self.decision = answer
                     if private:
@@ -69,7 +92,7 @@ class Board:
         if not expected or answers.keys() != expected:
             raise ValueError("Incomplete answers board")
         self.stats = {
-            **distribution(list(answers.values())),
+            **summarize(list(answers.values()), text=text),
             "types": dict(types),
             "boards": len({p["board"] for p in self.posts}),
         }

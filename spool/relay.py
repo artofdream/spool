@@ -4,7 +4,7 @@ import json
 
 from .board import Board
 from .protocols import RoleProtocol, Run, StagedDiscussion
-from .research import FOCI, evidence, generate
+from .research import generate
 from .roles import Channel, broadcast_permissions, delivery_policy
 
 
@@ -82,7 +82,12 @@ class RelayProtocol(RoleProtocol):
         # History must be readable even after the host changes its YAML.
         voters = pairs(meta["agents"]).values()
         private = not meta["channels"]["reviewer"]["post_boards"]
-        board = Board(path / "messages.jsonl", voters, private_final=private)
+        board = Board(
+            path / "messages.jsonl",
+            voters,
+            private_final=private,
+            text=meta.get("answer_format") == "text",
+        )
         return board, {
             "models": meta["models"],
             "channels": meta["channels"],
@@ -113,26 +118,31 @@ class Relay(StagedDiscussion):
                 "send_message", recipient_ids=[key], **self.request
             )
         request = await channel.receive(self.tools[key], ["user"], "research_request")
-        market = self.run.data.market
+        if self.run.text:
+            prompt = f"Request: {request['user']}\n{observation}"
+            return await self.respond(key, prompt, index, final=kind == "estimate")
+        market = self.run.task.data.market
         task = (
             f"Request: {request['user']}\nContract: {market['question']}\n"
-            f"Settlement rules: {market['rules'][:2000]}\n{observation}"
+            f"Settlement rules: {market['rules'][:2000]}\n"
         )
+        if kind == "estimate":
+            task += "Return p (integer YES probability from 0 to 100) and text (a short reason).\n"
         return await generate(
             self.bus,
             key,
             role.model,
             role.system_prompt,
-            task,
+            task + observation,
             kind,
             self.run.seed + index,
         )
 
     async def collect(self, scout, index):
-        book = await self.tools[scout].call("get_order_book")
-        focus = index % 4  # The first four checks need only the contract and book.
-        signal = evidence(focus, book, (), self.run.data.market)
-        report = await self.infer(scout, index, f"{FOCI[focus]} {signal}", "answer")
+        signal = await self.run.task.observation(
+            self.tools[scout], index % 4, self.run.question
+        )
+        report = await self.infer(scout, index, signal, "answer")
         await self.network.reports[scout].send(
             self.tools[scout], [self.network.pairs[scout]], "research", report["text"]
         )
@@ -142,11 +152,15 @@ class Relay(StagedDiscussion):
         agent = self.tools[reviewer]
         # Read through the router. No Python variable carries the report across stages.
         reports = await self.network.reports[scout].receive(agent, [scout], "research")
-        quote = await agent.call("get_market_price")
+        if self.run.text:
+            detail = await self.run.task.collect(agent, self.run.question)
+        else:
+            quote = await agent.call("get_market_price")
+            detail = f"YES midpoint: {quote['yes']:.1%}."
         vote = await self.infer(
             reviewer,
             index,
-            f"YES midpoint: {quote['yes']:.1%}. Scout report: {reports[scout]}",
+            f"{detail} Scout report: {reports[scout]}",
             "estimate",
         )
         target = (

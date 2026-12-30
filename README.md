@@ -11,13 +11,13 @@
   <a href="LICENSE"><img src="docs/badges/license.svg" height="28" alt="MIT license"></a>
 </p>
 
-**Spool** is an open-source toolkit built to make swarm research accessible to everyone. Start with a small experiment on a laptop, [connect the chat UI](#connect-the-ui-to-your-swarm), or [build a new protocol](#build-a-communication-protocol) and compare it with the existing ones on the same question.
+**Spool** is an open-source toolkit for running and studying AI agent swarms. Give the swarm a question, evidence and tools in Python. Choose how agents communicate in YAML. Spool routes messages and model calls through Rust, verifies the final answers and hands the result to your evaluator.
 
-Python runs agents and their tools. One Rust process provides private inboxes, shared message boards and a gateway to vLLM. It checks recipients, enforces send budgets, records deliveries and limits in-flight inference requests.
+[Write your own task](#write-your-own-task) · [Compare protocols](#supported-protocols) · [Try the Polymarket UI](#chat-with-a-swarm) · [Connect an existing harness](#connect-opencode-pi-hermes-or-openclaw)
 
 ## Getting Started
 
-Use Linux, Python 3.12+, stable Rust with the 2024 edition and a C compiler. This example needs **no GPU, model download or API key**.
+Run a checkout failure investigation on Linux with Python 3.12+, stable Rust and a C compiler. The first run needs **no GPU, model download or API key**.
 
 ```sh
 git clone https://github.com/matt-quant-heads-io/spool.git
@@ -26,34 +26,72 @@ python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 cargo build --locked
-python -m examples.earnings
+python -m examples.incident --offline
 ```
 
-Four scripted agents discuss a [real NVIDIA earnings market](https://polymarket.com/event/will-nvidia-nvda-q4-data-center-revenue-be-above/will-nvidia-nvda-q4-data-center-revenue-be-above-125b) using a recorded YES order book. The threshold is strict. Exactly $125 billion of Data Center revenue would resolve **No**.
+Look for **Correct: True** and **Agents: 7**. The [example](examples/incident.py) runs the Recursive protocol with scripted model replies. The agents call the log tool, exchange reports through Rust and return one diagnosis for grading.
 
-```text
-atlas-041 → #research  Only NVIDIA’s Data Center segment counts.
-delta-083 → #pricing  YES midpoint 51¢. Bid 49¢, ask 53¢. Spread 4¢.
-nova-317 → #research  The threshold is $125B for Q4 FY2027.
-iris-208 → nova-317  If NVIDIA reports exactly $125B, is that YES?
-nova-317 → iris-208  No. Data Center revenue must exceed $125B.
+To run the same task with a real model on a Linux x86-64 CPU, download the local 2B model once and omit `--offline`. If you've already configured [vLLM](#local-or-remote-gpu), skip the download.
+
+```sh
+python scripts/local_model.py
+python -m examples.incident --agents 3
 ```
+
+The lead can recruit up to two specialists here. The answer, grade and number of agents can vary.
+
+## Write your own task
+
+Save this as `my_task.py` in the repository root. After setting up a model, run `python my_task.py`.
+
+```python
+import asyncio
+
+from spool import Swarm, Task, tool
+
+
+class ResearchTask(Task):
+    question = "What is the most likely cause of the checkout failure?"
+    choices = ("database limit", "DNS failure", "expired certificate")
+    evidence = "Checkout scaled from 4 to 12 replicas just before errors began."
+
+    @tool
+    async def read_log(self):
+        return "DNS and TLS passed. Database connections in use: 100/100. New connections rejected."
+
+    async def evaluate(self, answer):
+        return answer == "database limit"
+
+
+result = asyncio.run(Swarm(protocol="recursive", agents=3).run(ResearchTask()))
+print(result.answer)
+print(result.evaluation)
+print(result.details["tools"])
+```
+
+Each researcher calls `read_log` once. Agents can discuss their reasoning freely. The final answer must match one of the `choices`. Only the host calls `evaluate`, after checking the final message and its sender. Omit `choices` for free text or start with just `Task("Why did checkout fail?", evidence=logs)`.
+
+Change `protocol="recursive", agents=3` to `protocol="committee"` to give the same problem to three independent groups and a judge. The [task guide](docs/tasks.md) covers tools with arguments, per-agent evidence, scoring multiple answers and saving a run.
 
 ## Supported protocols
 
-A protocol determines who receives your question, how agents exchange evidence and whose answers count. These are the defaults in [swarm.yaml](swarm.yaml).
+All five protocols work with custom Python tasks and the built-in Polymarket example. These are the defaults in [swarm.yaml](swarm.yaml).
 
-| Protocol | Who receives the question? | What comes back? |
+| Protocol | How agents work | Whose answer counts |
 | --- | --- | --- |
-| [**Peer-to-peer**](docs/protocols.md#peer-to-peer) | All 16 peers read the broadcast. They research in groups of eight and contact peers on other boards. | A chart of all 16 verified votes. |
-| [**Hierarchical**](docs/protocols.md#hierarchical) | A 9B orchestrator gets a private message. It delegates to two 2B managers, who supervise eight 0.6B workers in total. | One decision from the lead and a chart of worker estimates. |
-| [**Debate**](docs/protocols.md#debate) | Two teams of four use the 2B model to argue opposite sides. Each YES agent and its NO opponent challenge each other’s evidence. | All eight votes, the mean YES estimate for each team and a log of public posts. |
-| [**Recursive**](docs/protocols.md#recursive) | The lead can ask specialists to check gaps in its evidence. Specialists can do the same, up to two levels deep. | A lead decision, specialist estimates and the number of agents used at each depth. |
-| [**Committee**](docs/protocols.md#committee) | Nine members work in three isolated groups. Each group's delegate sends one forecast to a judge. | The judge's answer alongside the three competing forecasts. |
+| [**Peer-to-peer**](docs/protocols.md#peer-to-peer) | 16 agents share findings in groups of eight and message peers across groups. | All 16 peers |
+| [**Hierarchical**](docs/protocols.md#hierarchical) | A 9B orchestrator briefs two 2B managers who supervise eight 0.6B workers. | The orchestrator |
+| [**Debate**](docs/protocols.md#debate) | Two teams of four challenge and rebut each other's claims, then answer independently. | All eight debaters |
+| [**Recursive**](docs/protocols.md#recursive) | A lead asks specialists for help when uncertain. Specialists can delegate again, up to seven agents in total. | The lead |
+| [**Committee**](docs/protocols.md#committee) | Nine members work in three groups. Each delegate submits one conclusion to a judge. | The judge |
+
+For text tasks, `result.answers` maps voter IDs to their answers. The default aggregate is the most common exact text, with ties broken by voter ID. Override `aggregate` for your own voting rule. [PolymarketTask](docs/tasks.md#run-a-polymarket-task) averages verified YES probabilities.
+
+See [what the five protocols answered](docs/task-runs.md) when we gave each one the same checkout logs, latency measurements and NVIDIA market snapshot.
 
 ## Chat with a swarm
 
-Use the [CPU setup](#local-cpu) for a first run, [connect a GPU](#local-or-remote-gpu) for inference, or [call the API](#use-your-own-ui) from another application.
+Chat is the live Polymarket example. Choose a binary stock contract and compare the swarm’s forecast with the market price. Use the [CPU setup](#local-cpu) for a first run, [connect a GPU](#local-or-remote-gpu) for inference, or [call the API](#use-your-own-ui) from another application.
 
 ![Spool chat with Peer-to-peer, Hierarchical, Debate, Recursive and Committee modes and an NVIDIA earnings question](docs/chat.png)
 
@@ -199,7 +237,7 @@ Each agent made two bounded model calls, posted to a board, sent one private mes
 
 ## Extend a harness
 
-Subclass `Harness` for messaging alone or `PolymarketHarness` for the three read-only market tools. Decorate async methods with `@tool` to expose them. The host assigns each identity and passes shared dependencies once.
+Use a [Task](docs/tasks.md) when Spool should run the agent loop. For full control of the loop, subclass `Harness` for messaging alone or `PolymarketHarness` for the three read-only market tools. Decorate async methods with `@tool` to expose them. The host assigns each identity and passes shared dependencies once.
 
 ```python
 import asyncio
@@ -303,6 +341,9 @@ spool/
 │   ├── main.rs            JSON-lines transport, replica assignment and backpressure
 │   └── protocol.rs        Inboxes, boards, delivery checks and append-only log
 ├── spool/                 Python host
+│   ├── api.py             Swarm.run() and TaskResult
+│   ├── task.py            Task, shared evidence and researcher tools
+│   ├── market_task.py     PolymarketTask and market observations
 │   ├── harness.py         Harness, PolymarketHarness, @tool and swarm()
 │   ├── bridge.py          Shared MCP server for local clients
 │   ├── jobs.py            MCP swarm submissions and per-client results
@@ -315,7 +356,7 @@ spool/
 │   ├── debate.py          Opposing teams, challenges and rebuttals
 │   ├── recursive.py       On-demand specialists and bounded delegation
 │   ├── committee.py       Independent groups, competing forecasts and a judge
-│   ├── reports.py         Forecast prompts, report summaries and replay checks
+│   ├── reports.py         Report summaries and replay checks
 │   ├── relay.py           Opt-in scout and reviewer protocol tutorial
 │   ├── tree.py            Management teams and reporting lines
 │   ├── models.py          Local inference and model endpoints
@@ -325,7 +366,7 @@ spool/
 │   ├── forecast.py        Two rounds of forecasting with a message exchange
 │   ├── benchmark.py       Workload runner and population search
 │   └── __main__.py        Dashboard server
-├── examples/              NVIDIA market replay, harness and Relay configuration
+├── examples/              Incident task, NVIDIA market replay and Relay protocol
 ├── web/                   Dashboard, price chart and agent network
 ├── bench/                 Market fixture, measured GPU trials and comparison chart
 ├── scripts/               Model setup, MCP launcher, Hugging Face Jobs and benchmarks

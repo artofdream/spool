@@ -3,17 +3,17 @@
 import json
 from dataclasses import asdict, dataclass, fields, replace
 
-from .board import distribution
+from .board import summarize
+from .market_task import FOCI
 from .protocols import RoleProtocol
 from .reports import (
-    ForecastDiscussion,
+    ReportDiscussion,
     Transcript,
     digest,
     encode,
     estimate,
     request_text,
 )
-from .research import FOCI
 from .roles import Channel, delivery_policy, permissions
 
 
@@ -202,6 +202,8 @@ class RecursiveProtocol(RoleProtocol):
 
     @staticmethod
     def results(path, meta):
+        prose = meta.get("answer_format") == "text"
+        focuses = meta["focuses"] if prose else FOCI
         limits = Limits(**{field.name: meta[field.name] for field in fields(Limits)})
         parents = meta["parents"]
         n = meta["agents"]
@@ -235,7 +237,7 @@ class RecursiveProtocol(RoleProtocol):
                 or not limits.uncertainty_threshold <= task["uncertainty"] <= 100
                 or not isinstance(task["question"], str)
                 or not task["question"].strip()
-                or task["focus"] != FOCI[child % len(FOCI)]
+                or task["focus"] != focuses[child % len(focuses)]
             ):
                 raise ValueError("Invalid specialist assignment")
             ready.append(sent)
@@ -255,7 +257,7 @@ class RecursiveProtocol(RoleProtocol):
                 up, identity(child), identity(parent), "research", after=ready[child]
             )
             ready[parent] = max(ready[parent], sent)
-            scores.append(estimate(text)["p"])
+            scores.append(estimate(text, text=prose)["text" if prose else "p"])
         return trace.finish(
             meta,
             "lead",
@@ -265,11 +267,11 @@ class RecursiveProtocol(RoleProtocol):
             call_attempts=attempts,
             specialists=len(scores),
             depth_counts=[depths.count(d) for d in range(max(depths) + 1)],
-            specialist_stats=distribution(scores) if scores else None,
+            specialist_stats=summarize(scores, text=prose) if scores else None,
         )
 
 
-class Recursive(ForecastDiscussion):
+class Recursive(ReportDiscussion):
     """Allocate in stable breadth-first order, regardless of which model replies first."""
 
     async def assess(self, index, _):
@@ -284,14 +286,15 @@ class Recursive(ForecastDiscussion):
             )
             task = messages["user"]
         self.tasks[index] = (
-            f"Request: {task}\nObservation: {await self.observation(key, index)}"
+            f"Request: {task}\nObservation: {await self.observation(key, index, task)}"
         )
-        self.initial[index] = await self.forecast(
+        self.initial[index] = await self.respond(
             key,
             self.tasks[index],
             index,
             assess=self.can_expand,
             budget=net.budget,
+            final=index == 0,
         )
 
     async def expand(self, level):
@@ -308,7 +311,7 @@ class Recursive(ForecastDiscussion):
                 assignment = {
                     "question": row["question"],
                     "uncertainty": row["uncertainty"],
-                    "focus": FOCI[child % len(FOCI)],
+                    "focus": self.run.task.focus(child),
                 }
                 await down.send(
                     self.tools[sender],
@@ -322,7 +325,11 @@ class Recursive(ForecastDiscussion):
     async def resolve(self, index, _):
         net, key = self.network, identity(index)
         row = self.initial[index]
-        answer = {"p": row["p"], "text": row["text"]}
+        answer = (
+            {"text": row["text"]}
+            if self.run.text
+            else {"p": row["p"], "text": row["text"]}
+        )
         if net.children[index]:
             reports = {}
             for child in net.children[index]:
@@ -330,12 +337,13 @@ class Recursive(ForecastDiscussion):
                 reports.update(
                     await up.receive(self.tools[key], [identity(child)], "research")
                 )
-            answer = await self.forecast(
+            answer = await self.respond(
                 key,
-                f"{self.tasks[index]}\nInitial estimate: {encode(answer)}\n"
-                f"Open question: {row['question']}\nWeigh the specialist reports and revise if justified.\n{digest(reports)}",
+                f"{self.tasks[index]}\nInitial answer: {encode(answer)}\n"
+                f"Open question: {row['question']}\nWeigh the specialist reports and revise if justified.\n{digest(reports, text=self.run.text)}",
                 net.limits.max_agents + index,
                 budget=net.budget,
+                final=index == 0,
             )
         if index:
             parent, _, up = net.edge(index)
@@ -367,6 +375,7 @@ class Recursive(ForecastDiscussion):
             await self.stage(f"resolve_{depth}", levels[depth], self.resolve)
         return {
             "agents": len(net.roles),
+            **({"focuses": self.run.task.focuses} if self.run.text else {}),
             "parents": net.parents,
             "call_attempts": net.budget.spent,
         }

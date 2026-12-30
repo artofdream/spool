@@ -46,9 +46,25 @@ def parse_input(payload, protocol=None):
 
 def completed(path: Path):
     meta = json.loads((path / "metadata.json").read_text())
-    snapshot = Replay(path / "snapshot.json")
+    domain = {}
+    if "answer_format" not in meta:
+        snapshot = Replay(path / "snapshot.json")
+        domain = {
+            "contract": snapshot.market["question"],
+            "link": snapshot.market["url"],
+            "midpoint": snapshot.snapshot["yes"],
+            "as_of": snapshot.snapshot["as_of"],
+        }
+    elif meta["answer_format"] == "text":
+        domain = {"answer_format": "text", "choices": meta.get("choices", [])}
+    else:
+        raise ValueError("Unsupported answer format")
     protocol = meta.get("protocol", "peer_to_peer")
     board, detail = PROTOCOLS[protocol].results(path, meta)
+    if domain.get("choices") and any(
+        value not in domain["choices"] for value in board.answers.values()
+    ):
+        raise ValueError("A final answer is outside the allowed choices")
     # Role protocols record the full verified result. Original peer logs predate
     # role settings, so compare only the fields those logs actually contain.
     if board.stats != meta["stats"] or any(
@@ -68,10 +84,7 @@ def completed(path: Path):
         "completed": meta["completed"],
         "stage": "complete",
         "done": meta["agents"],
-        "contract": snapshot.market["question"],
-        "link": snapshot.market["url"],
-        "midpoint": snapshot.snapshot["yes"],
-        "as_of": snapshot.snapshot["as_of"],
+        **domain,
         "tools": meta["tools"],
         "duration": meta["clock_s"],
         "usage": meta.get("usage", {}),
@@ -82,7 +95,9 @@ def completed(path: Path):
 class ProtocolCatalog:
     """The host chooses models, permissions and routes. Callers select enabled protocols."""
 
-    def __init__(self, config, base_url, *, model=PeerRole.model, local=None):
+    def __init__(
+        self, config, base_url, *, model=PeerRole.model, local=None, use_role_urls=True
+    ):
         self.base_url = base_url
         self.local = local
         self.default = config["default_protocol"]
@@ -126,8 +141,10 @@ class ProtocolCatalog:
                     )
                     continue
                 protocol.routes = {model: local.url(model) for model in models}
-            else:
+            elif use_role_urls:
                 protocol.routes = model_routes(protocol.models, base_url)
+            else:
+                protocol.routes = dict.fromkeys(protocol.models.values(), base_url)
 
     def select(self, name):
         if not isinstance(name, str) or name not in self.protocols:
@@ -141,8 +158,10 @@ class ProtocolCatalog:
             raise Unavailable(options["unavailable"])
         return self.protocols[name]
 
-    async def execute(self, protocol, size, path, data, question, notes, progress):
-        """Run on a snapshot already saved in path and verify the log before returning."""
+    async def execute(
+        self, protocol, size, path, data, question, notes, progress, *, seed=102729
+    ):
+        """Run a text task or a captured market and verify the log before returning."""
         llama = self.local is not None or os.getenv("SPOOL_BACKEND") == "llama"
         await protocol.run(
             Run(
@@ -157,6 +176,7 @@ class ProtocolCatalog:
                 if self.local
                 else int(os.getenv("SPOOL_IN_FLIGHT", "3" if llama else "128")),
                 backend="llama" if llama else "vllm",
+                seed=seed,
             )
         )
         return await asyncio.to_thread(completed, path)

@@ -4,9 +4,10 @@ import json
 from collections import Counter
 from dataclasses import dataclass
 
-from .board import Board, distribution
+from .board import Board, summarize
+from .market_task import percent
 from .protocols import RoleProtocol, Run, StagedDiscussion
-from .research import FOCI, evidence, generate, percent, valid_local
+from .research import generate, valid_local
 from .roles import Channel, broadcast_permissions, delivery_policy
 
 SIDES = {"pro": "YES", "con": "NO"}
@@ -61,7 +62,7 @@ class Pairs:
         return delivery_policy(access, max_read=window, max_sends=window)
 
 
-def verify_exchange(log, speakers, rounds):
+def verify_exchange(log, speakers, rounds, *, text=False):
     """Verify both directions of every turn, including DM-only delivery, on replay."""
     turns = ["argument"] + ["challenge", "rebuttal"] * rounds
     progress = Counter()
@@ -85,8 +86,12 @@ def verify_exchange(log, speakers, rounds):
                 prefix = f"Round {(turn + 1) // 2} · "
                 if not row["message"].startswith(prefix):
                     raise ValueError("Unexpected debate round")
-                if kind == "challenge" and not valid_local(
-                    "challenge", {"text": row["message"][len(prefix) :]}
+                if (
+                    not text
+                    and kind == "challenge"
+                    and not valid_local(
+                        "challenge", {"text": row["message"][len(prefix) :]}
+                    )
                 ):
                     raise ValueError("A debate challenge must be a question")
             channel = speaker.channel
@@ -157,20 +162,24 @@ class DebateProtocol(RoleProtocol):
             key for key, s in speakers.items() if not channels[s.side]["post_boards"]
         }
         log = path / "messages.jsonl"
-        board = Board(log, speakers, private_senders=private, public_types=PUBLIC_TYPES)
+        text = meta.get("answer_format") == "text"
+        board = Board(
+            log, speakers, private_senders=private, public_types=PUBLIC_TYPES, text=text
+        )
         return board, {
             "rounds": rounds,
             "models": meta["models"],
             "channels": channels,
             "private_final": len(private) == size,
-            "traffic": verify_exchange(log, speakers, rounds),
+            "traffic": verify_exchange(log, speakers, rounds, text=text),
             "team_stats": {
-                side: distribution(
+                side: summarize(
                     [
                         board.answers[key]
                         for key, s in speakers.items()
                         if s.side == side
-                    ]
+                    ],
+                    text=text,
                 )
                 for side in SIDES
             },
@@ -196,10 +205,12 @@ class Debate(StagedDiscussion):
         ):
             raise ValueError("Missing debate request")
         # Vary the evidence across pairs and across the two sides.
-        focus = index % len(FOCI)
-        book = await agent.call("get_order_book")
-        prices = await agent.call("get_price_history") if focus in (4, 5, 6) else ()
-        market = self.run.data.market
+        observation = await self.run.task.observation(agent, index, request["message"])
+        if self.run.text:
+            self.context[key] = f"Request: {request['message']}\n{observation}"
+            return
+        book = self.run.task.data.snapshot
+        market = self.run.task.data.market
         self.context[key] = (
             f"Request: {request['message']}\nContract: {market['question']}\n"
             f"Future settlement criteria only: {market['rules'][:2000]}\n"
@@ -207,13 +218,31 @@ class Debate(StagedDiscussion):
             f"Polymarket probability of YES: {percent(book['yes'])} midpoint "
             f"(bid {percent(book['bid'])}, ask {percent(book['ask'])}). "
             "This percentage is the market price. A dollar threshold in the question is a separate condition.\n"
-            f"{FOCI[focus]} {evidence(focus, book, prices, market)}"
+            f"{observation}"
         )
 
     async def infer(self, key, index, kind):
         speaker = self.network.speakers[key]
         role = self.network.roles[key]
         final = kind == "final_answer"
+        transcript = [self.context[key]]
+        for label, delivered in self.history:
+            transcript.append(
+                f"My {label}: {delivered[key]}\nOpponent's {label}: {delivered[speaker.opponent]}"
+            )
+        offset = len(self.history) * self.run.size + index
+        if self.run.text:
+            transcript.append(
+                {
+                    "argument": "Make the best case for your position. Cite a specific observation.",
+                    "challenge": "Ask one question challenging a specific claim your opponent made.",
+                    "rebuttal": "Answer the latest challenge. Correct your claim if needed.",
+                    "final_answer": "Set aside your assigned position. Answer the original question independently.",
+                }[kind]
+            )
+            return await self.respond(
+                key, "\n".join(transcript), offset, neutral=final, final=final
+            )
         instructions = (
             "The debate is over. Set aside your assigned side and independently forecast YES. "
             "Weigh both cases. You can disagree with the position you defended. "
@@ -228,11 +257,6 @@ class Debate(StagedDiscussion):
             "Acknowledge insufficient evidence. Never claim to know the outcome. "
             f"{instructions} Write one short sentence of at most 15 words."
         )
-        transcript = [self.context[key]]
-        for label, delivered in self.history:
-            transcript.append(
-                f"My {label}: {delivered[key]}\nOpponent's {label}: {delivered[speaker.opponent]}"
-            )
         if final:
             transcript.append(
                 "Vote independently. Give the probability of YES and one reason grounded in the market data."
@@ -246,7 +270,7 @@ class Debate(StagedDiscussion):
             system,
             "\n".join(transcript),
             {"challenge": "challenge", "final_answer": "estimate"}.get(kind, "answer"),
-            self.run.seed + len(self.history) * self.run.size + index,
+            self.run.seed + offset,
         )
 
     async def exchange(self, kind, number=None):
@@ -292,7 +316,7 @@ class Debate(StagedDiscussion):
         self.history, self.cursors, self.context = [], {}, {}
         self.request = {
             "message_type": "research_request",
-            "message": f"{self.run.question}\n{self.run.data.market['url']}\n{self.run.notes}".strip(),
+            "message": self.run.request_text(),
         }
         if any(role.read_boards for role in self.network.roles.values()):
             await self.tools["user"].call(
