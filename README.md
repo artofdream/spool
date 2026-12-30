@@ -70,9 +70,9 @@ Each protocol has its own population, models, prompts and communication settings
 
 [Watch the 24-second film](https://github.com/matt-quant-heads-io/spool/raw/refs/heads/main/media/spool.mp4) · [Rebuild the animation](media/README.md)
 
-The film shows the three protocols, then follows a **Peer-to-peer** swarm. In the [NVIDIA earnings run](media/README.md#what-the-numbers-measure), **109,000 Qwen3-0.6B agents** exchanged 327,000 direct messages and posted 109,000 final answers. Of those agents, **20,570 revised their YES probability**. Two crossed the 50% line. The mean estimate moved from 83.78% to 84.87%.
+The film shows the three protocols, then follows a **Peer-to-peer** swarm. In the [NVIDIA earnings run](media/README.md#what-the-numbers-measure), **109,000 Qwen3-0.6B agents** exchanged 327,000 direct messages and posted 109,000 final answers. Of those agents, **21,039 revised their YES probability**. Five crossed the 50% line. The mean estimate moved from 83.76% to 84.96%.
 
-This run used five model calls per agent on eight RTX PRO 6000 WS GPUs. Active machine time was **6 min 21.5 s**, or **$1.42** prorated, excluding setup, idle time and transfers. The film closes with the separate two-call benchmark below.
+This replay used five model calls per agent on **8 × H200** and one recorded Polymarket snapshot. Active machine time was **10 min 48.7 s**, or **$5.72** prorated, excluding setup, idle time and transfers. The film closes with the separate two-call benchmark below.
 
 ## How many agents can run in one swarm?
 

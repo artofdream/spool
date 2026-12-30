@@ -5,10 +5,24 @@ import json
 import unittest
 from pathlib import Path
 
-from media.aggregate import changes
+from media.aggregate import changes, gpu_inventory
 
 
 class FilmDataTests(unittest.TestCase):
+    def test_every_replica_must_match_the_reported_hardware(self):
+        inventory = [["0", "NVIDIA H200"], ["1", "NVIDIA H200"]]
+        self.assertEqual(
+            gpu_inventory({"gpu": inventory, "replicas": 2}),
+            {"gpus": 2, "gpu_name": "NVIDIA H200"},
+        )
+        for devices in (
+            inventory[:1],
+            [inventory[0], inventory[0]],
+            [inventory[0], ["1", "NVIDIA H100"]],
+        ):
+            with self.subTest(devices=devices), self.assertRaises(ValueError):
+                gpu_inventory({"gpu": devices, "replicas": 2})
+
     def test_readme_labels_each_measured_swarm_size(self):
         root = Path(__file__).resolve().parents[1]
         readme = (root / "README.md").read_text()
@@ -50,7 +64,7 @@ class FilmDataTests(unittest.TestCase):
         data = json.loads(path.read_text())
         groups = data["movement_by_final_bin"]
         totals = {k: sum(v) for k, v in groups.items()}
-        self.assertEqual(totals["raised"] + totals["lowered"], 20570)
+        self.assertEqual(totals["raised"] + totals["lowered"], 21039)
         self.assertEqual(sum(totals.values()), data["agents"])
         self.assertEqual(
             sum(v[0] for v in groups.values()), data["at_50"] + data["below_50"]
@@ -60,7 +74,10 @@ class FilmDataTests(unittest.TestCase):
         self.assertEqual(data["messages"]["final_answer"], data["agents"])
         self.assertFalse(data["control"])
         self.assertEqual(data["calls"], 5 * data["agents"])
-        self.assertEqual(data["crossed_50"], 2)
+        self.assertEqual(data["crossed_50"], 5)
+        self.assertEqual((data["gpus"], data["gpu_name"]), (8, "NVIDIA H200"))
+        self.assertEqual(data["authors_asked"], 71708)
+        self.assertEqual(data["seconds"], 648.687)
         self.assertEqual(
-            round(data["seconds"] * data["host_usd_per_hour"] / 3600, 2), 1.42
+            round(data["seconds"] * data["host_usd_per_hour"] / 3600, 2), 5.72
         )

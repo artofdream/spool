@@ -11,7 +11,7 @@
   "model": "Qwen/Qwen3-0.6B",
   "agents": 109000,
   "boards": 13625,
-  "authors_asked": 71724,
+  "authors_asked": 71708,
   "messages": {
     "final_answer": 109000,
     "question": 109000,
@@ -20,42 +20,43 @@
     "research": 109000,
     "research_request": 1
   },
-  "initial_mean_pct": 83.77880733944954,
-  "crossed_50": 2,
+  "initial_mean_pct": 83.76180733944955,
+  "crossed_50": 5,
   "movement_by_final_bin": {
     "raised": [
       0,
-      0,
-      692,
+      1,
       731,
-      2193,
-      8774
+      698,
+      2379,
+      9054
     ],
     "unchanged": [
-      421,
-      139,
-      25505,
-      9335,
-      18619,
-      34411
+      550,
+      201,
+      24897,
+      9145,
+      18597,
+      34571
     ],
     "lowered": [
-      80,
-      20,
-      3876,
-      551,
-      2603,
-      1050
+      94,
+      9,
+      3871,
+      541,
+      2587,
+      1074
     ]
   },
-  "mean_yes_pct": 84.86980733944954,
-  "above_50": 108499,
-  "at_50": 499,
-  "below_50": 2,
+  "mean_yes_pct": 84.95661467889909,
+  "above_50": 108356,
+  "at_50": 639,
+  "below_50": 5,
   "calls": 545000,
   "control": false,
   "gpus": 8,
-  "gpu_name": "NVIDIA RTX PRO 6000 Blackwell Workstation Edition",
-  "seconds": 381.499,
-  "host_usd_per_hour": 13.433333333333332
+  "gpu_name": "NVIDIA H200",
+  "completed": "2026-12-30T01:31:30.676841+00:00",
+  "seconds": 648.687,
+  "host_usd_per_hour": 31.74342105263157
 }

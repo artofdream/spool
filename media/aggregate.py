@@ -89,6 +89,19 @@ def changes(pairs):
     }
 
 
+def gpu_inventory(meta):
+    """Check each replica before attributing the entire run to one GPU model."""
+    devices = meta["gpu"]
+    names = {row[1] for row in devices}
+    if (
+        len(names) != 1
+        or len({row[0] for row in devices}) != len(devices)
+        or len(devices) != meta["replicas"]
+    ):
+        raise ValueError("Expected one replica per GPU on a single-model host")
+    return {"gpus": len(devices), "gpu_name": names.pop()}
+
+
 def summarize(directory, hourly_usd):
     meta = json.loads((directory / "metadata.json").read_text())
     snapshot = json.loads((directory / "snapshot.json").read_text())
@@ -132,8 +145,8 @@ def summarize(directory, hourly_usd):
         "below_50": stats["below"],
         "calls": meta["usage"]["calls"],
         "control": meta["control"],
-        "gpus": len(meta["gpu"]),
-        "gpu_name": meta["gpu"][0][1],
+        **gpu_inventory(meta),
+        "completed": meta["completed"],
         "seconds": meta["clock_s"],
         "host_usd_per_hour": hourly_usd,
     }

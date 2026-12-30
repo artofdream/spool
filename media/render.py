@@ -160,10 +160,15 @@ def metrics(study):
         tracking=-1.75,
     )
     ImageDraw.Draw(equipment).ellipse((2, 29, 19, 46), fill=TEAL)
+    gpu = (
+        study["gpu_name"]
+        .removeprefix("NVIDIA ")
+        .replace(" Blackwell Workstation Edition", " WS")
+    )
     text(
         equipment,
         (38, 49),
-        f"Peer-to-peer    /    {study['gpus']} × RTX PRO 6000 WS",
+        f"Peer-to-peer    /    {study['gpus']} × {gpu}",
         34,
         525,
     )
@@ -320,7 +325,7 @@ class Traffic:
         text(
             self.total,
             (6, 42),
-            f"{study['boards']:,} research boards",
+            f"{study['boards']:,} boards of {study['agents'] // study['boards']} agents",
             41,
             520,
             GREY,
@@ -340,15 +345,13 @@ class Traffic:
             self.items.append(row)
         self.questions = [
             (
-                bubble(
-                    "Agent 07", "What if the bid is uncertain?", CYAN, 793, 184, True
-                ),
+                bubble("Agent 07", "What’s the revenue cutoff?", CYAN, 793, 184, True),
                 184,
                 239,
                 7.54,
             ),
             (
-                bubble("Agent 01", "I’d still say 70% YES.", VIOLET, 672, 432, False),
+                bubble("Agent 01", "The cutoff is $125B.", VIOLET, 672, 432, False),
                 432,
                 -30,
                 8.91,
@@ -358,7 +361,7 @@ class Traffic:
         text(self.caption, (3, 54), "Paraphrased exchange", 32, 475, GREY)
         self.revision = layer(813, 111)
         text(self.revision, (4, 73), "Agent 07", 43, 530, tracking=-1.0)
-        text(self.revision, (256, 76), "95%", 56, 565, GREY, tracking=-2.1)
+        text(self.revision, (256, 76), "75%", 56, 565, GREY, tracking=-2.1)
         draw = ImageDraw.Draw(self.revision)
         draw.line((399, 55, 479, 55), fill=VIOLET, width=5)
         draw.line(
@@ -401,15 +404,8 @@ class Revisions:
         n = data["agents"]
         counts = data["movement_by_final_bin"]
         groups = [sum(counts[k]) for k in ("raised", "unchanged", "lowered")]
-        if (
-            sum(groups) != n
-            or data["control"]
-            or data["calls"] != 5 * n
-            or data["gpu_name"] != "NVIDIA RTX PRO 6000 Blackwell Workstation Edition"
-        ):
-            raise ValueError(
-                "Expected the five-call NVIDIA chat on RTX PRO 6000 workstations"
-            )
+        if sum(groups) != n or data["control"] or data["calls"] != 5 * n:
+            raise ValueError("Expected one pair of estimates and five calls per agent")
         self.groups = (ctypes.c_int * 3)(*groups)
         raised, unchanged, lowered = groups
         total = raised + lowered
