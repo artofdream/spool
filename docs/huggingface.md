@@ -13,6 +13,14 @@ python -m scripts.hf_jobs --protocol peer_to_peer --protocol hierarchical --prot
 
 This checks the [YAML](../swarm.yaml), the worker bundle and the current hardware rate. It does not book a GPU. The default flavor is `rtx-pro-6000`. The default timeout is 25 minutes of running time, including compilation, downloads and startup. A dry run cannot guarantee capacity.
 
+To compare Recursive and Committee with the default 2B model, preview both in one job.
+
+```sh
+python -m scripts.hf_jobs --protocol recursive --protocol committee
+```
+
+Both runs use the same snapshot. For Recursive the report gives the actual population, agents at each depth, attempted calls and the configured limits. For Committee it records each group forecast separately from the judge's decision.
+
 ## Submit a paid job
 
 Use a Hugging Face account with Jobs access and billing enabled. Sign in with `hf auth login` or supply `HF_TOKEN` through your local secret manager. Only the submitter needs that token.
@@ -28,7 +36,7 @@ The command prints the job URL and waits for completion. Ctrl+C requests cancell
 | `--protocol` | Run protocols sequentially in the order supplied. Omit for `chat.default_protocol`. The YAML switch and permissions apply. |
 | `--config`, `--snapshot` | Select a host configuration and recorded market. Defaults are `swarm.yaml` and [examples/nvda.json](../examples/nvda.json). |
 | `--question` | Change the wording of the question. Select a matching snapshot to change the underlying contract. |
-| `--agents` | Override a single protocol’s population. This counts workers in Hierarchical. Multi-protocol jobs use the populations in YAML. |
+| `--agents` | Override a single protocol’s population. This counts workers in Hierarchical and members in Committee. In Recursive it sets an upper bound including the lead. Multi-protocol jobs use the populations in YAML. |
 | `--flavor` | Choose `rtx-pro-6000`, `a100-large` or `h200`. The RTX PRO 6000 is the configuration tested below. |
 | `--timeout` | Set the running time limit in minutes, from 1 to 120. |
 
@@ -42,7 +50,7 @@ After completion the submitter saves `runs/hf/<job-id>.json` locally. It contain
 
 ## Measured run
 
-On 30 December 2026 UTC, a single RTX PRO 6000 Blackwell Server Edition ran all three defaults on the recorded NVIDIA Q4 Data Center revenue question. The YES midpoint was 51¢. The job reported **566 running seconds** at approximately **$2.75/hour**, or **$0.43** including initialization. It spent another 113 seconds scheduling.
+On 30 December 2026 UTC, a single RTX PRO 6000 Blackwell Server Edition ran the original three protocols on the recorded NVIDIA Q4 Data Center revenue question. The YES midpoint was 51¢. The job reported **566 running seconds** at approximately **$2.75/hour**, or **$0.43** including initialization. It spent another 113 seconds scheduling.
 
 | Protocol | Agents | Model calls | Board posts | DMs | Active time | YES estimate |
 |---|---:|---:|---:|---:|---:|---:|

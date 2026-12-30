@@ -1,4 +1,6 @@
 const paths = {
+ recursive:'<circle cx="5" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="5" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M5 7.5v9M5 12h5c4 0 3-7 6.5-7M10 12c4 0 3 7 6.5 7"/>',
+ committee:'<circle cx="12" cy="6" r="3"/><path d="M6 19v-1a6 6 0 0 1 12 0v1M5 5a3 3 0 0 0 0 6M19 5a3 3 0 0 1 0 6M2 18v-1a4 4 0 0 1 3-4M22 18v-1a4 4 0 0 0-3-4"/>',
  debate:'<path d="M4 4h10a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H8l-4 3v-3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm15 5h1a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2v3l-4-3h-5a2 2 0 0 1-2-2"/>',
  plus:'<path d="M12 5v14M5 12h14"/>',
  up:'<path d="M12 20V4m-7 7 7-7 7 7" stroke-width="2.3"/>',

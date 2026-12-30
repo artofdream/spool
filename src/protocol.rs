@@ -15,6 +15,35 @@ pub struct Policy {
     max_read: usize,
     // Omitted for legacy swarms. When present every identity needs an entry.
     access: Option<HashMap<String, Access>>,
+    // Only the trusted host can enable dynamic identities or assign their model.
+    spawn: Option<SpawnRules>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SpawnRules {
+    root: String,
+    model: String,
+    max_agents: usize,
+    max_children: usize,
+    max_depth: usize,
+    max_calls: usize,
+    first: Link,
+    nested: Link,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Link {
+    direct: bool,
+    down_board: bool,
+    up_board: bool,
+}
+
+#[derive(Default)]
+struct Branch {
+    depth: usize,
+    children: usize,
 }
 
 #[derive(Deserialize)]
@@ -55,6 +84,8 @@ pub struct Bus<W> {
     inboxes: Vec<Vec<usize>>,
     boards: HashMap<String, Vec<usize>>,
     sent: Vec<usize>,
+    branches: HashMap<String, Branch>,
+    calls: usize,
     log: Vec<Message>,
     writer: W,
 }
@@ -80,12 +111,29 @@ impl<W: Write> Bus<W> {
         {
             return Err("invalid permissions or missing agent policy".into());
         }
+        let mut branches = HashMap::new();
+        if let Some(s) = &policy.spawn {
+            if policy.access.is_none()
+                || !agents.contains_key(&s.root)
+                || s.model.trim().is_empty()
+                || s.max_agents == 0
+                || s.max_calls == 0
+                || [&s.first, &s.nested]
+                    .iter()
+                    .any(|edge| !(edge.direct || edge.down_board && edge.up_board))
+            {
+                return Err("invalid spawn policy".into());
+            }
+            branches.insert(s.root.clone(), Branch::default());
+        }
         Ok(Self {
             agents,
             inboxes: vec![vec![]; n],
             boards,
             policy,
             sent: vec![0; n],
+            branches,
+            calls: 0,
             log: vec![],
             writer,
         })
@@ -98,12 +146,75 @@ impl<W: Write> Bus<W> {
             .ok_or_else(|| "unknown agent".into())
     }
 
-    pub fn inference_index(&self, agent: &str, model: Option<&str>) -> Result<usize, String> {
+    /// Register a new identity and exactly one parent link. The caller cannot
+    /// supply an ID, model, board, or additional permissions.
+    pub fn spawn(&mut self, parent: &str) -> Result<String, String> {
+        let rules = self.policy.spawn.as_ref().ok_or("spawning disabled")?;
+        let number = self.branches.len();
+        let branch = self.branches.get_mut(parent).ok_or("spawning denied")?;
+        if number >= rules.max_agents
+            || branch.depth >= rules.max_depth
+            || branch.children >= rules.max_children
+        {
+            return Err("spawn limit exceeded".into());
+        }
+        let child = format!("specialist-{number:05}");
+        let board = format!("branch-{number:05}");
+        if self.agents.contains_key(&child) || self.boards.contains_key(&board) {
+            return Err("spawn identity collision".into());
+        }
+        let link = if branch.depth == 0 {
+            &rules.first
+        } else {
+            &rules.nested
+        };
+        let access = self.policy.access.as_mut().ok_or("missing permissions")?;
+        let senior = access.get_mut(parent).ok_or("missing parent")?;
+        let mut junior = Access {
+            direct: HashSet::new(),
+            read: HashSet::new(),
+            post: HashSet::new(),
+            model: Some(rules.model.clone()),
+            max_sends: None,
+        };
+        if link.direct {
+            senior.direct.insert(child.clone());
+            junior.direct.insert(parent.to_owned());
+        }
+        if link.down_board {
+            senior.post.insert(board.clone());
+            junior.read.insert(board.clone());
+        }
+        if link.up_board {
+            junior.post.insert(board.clone());
+            senior.read.insert(board.clone());
+        }
+        if link.down_board || link.up_board {
+            self.boards.insert(board, Vec::new());
+        }
+        let depth = branch.depth + 1;
+        branch.children += 1;
+        self.branches
+            .insert(child.clone(), Branch { depth, children: 0 });
+        access.insert(child.clone(), junior);
+        self.agents.insert(child.clone(), self.inboxes.len());
+        self.inboxes.push(Vec::new());
+        self.sent.push(0);
+        Ok(child)
+    }
+
+    pub fn inference_index(&mut self, agent: &str, model: Option<&str>) -> Result<usize, String> {
         let index = self.index(agent)?;
         if let Some(access) = &self.policy.access
             && (model.is_none() || access[agent].model.as_deref() != model)
         {
             return Err("model unavailable for this agent".into());
+        }
+        if let Some(rules) = &self.policy.spawn {
+            if self.calls >= rules.max_calls {
+                return Err("model call budget exceeded".into());
+            }
+            self.calls += 1;
         }
         Ok(index)
     }
@@ -215,6 +326,7 @@ mod tests {
     fn fixture() -> Bus<Vec<u8>> {
         let policy = Policy {
             access: None,
+            spawn: None,
             boards: vec!["research".into()],
             max_sends: 2,
             max_recipients: 2,
@@ -236,6 +348,50 @@ mod tests {
             recipient_ids: Some(ids.iter().map(|s| s.to_string()).collect()),
             board: None,
         }
+    }
+
+    #[test]
+    fn specialists_inherit_only_their_parent_link_and_a_bounded_call_budget() {
+        assert!(fixture().spawn("a").is_err());
+        let policy = serde_json::from_value(serde_json::json!({
+            "boards": [], "max_sends": 5, "max_recipients": 1, "max_chars": 20, "max_read": 4,
+            "access": {
+                "user": {"direct":["lead"], "read":[], "post":[]},
+                "lead": {"direct":[], "read":[], "post":[], "model":"large"}
+            },
+            "spawn": {
+                "root":"lead", "model":"small", "max_agents":4, "max_children":2,
+                "max_depth":2, "max_calls":2,
+                "first":{"direct":true, "down_board":false, "up_board":true},
+                "nested":{"direct":false, "down_board":true, "up_board":true}
+            }
+        }))
+        .unwrap();
+        let mut bus = Bus::new(vec!["user".into(), "lead".into()], policy, Vec::new()).unwrap();
+        assert!(bus.spawn("user").is_err());
+        let a = bus.spawn("lead").unwrap();
+        let b = bus.spawn("lead").unwrap();
+        assert!(bus.spawn("lead").is_err());
+        assert!(bus.send(&a, private(&[&b])).is_err());
+        assert!(bus.send(&a, private(&["user"])).is_err());
+        bus.send(&a, private(&["lead"])).unwrap();
+        let c = bus.spawn(&a).unwrap();
+        assert_eq!(c, "specialist-00003");
+        assert!(bus.spawn(&b).is_err());
+        bus.policy.spawn.as_mut().unwrap().max_agents = 5;
+        assert!(bus.spawn(&c).is_err());
+        assert!(bus.send(&c, private(&[&a])).is_err());
+        let mut post = private(&[]);
+        post.recipient_ids = None;
+        post.board = Some("branch-00003".into());
+        bus.send(&c, post).unwrap();
+        assert_eq!(bus.read(&a, Some("branch-00003"), 0).unwrap().len(), 1);
+        assert!(bus.read(&b, Some("branch-00003"), 0).is_err());
+        assert!(bus.read("lead", Some("branch-00003"), 0).is_err());
+        assert!(bus.inference_index(&c, Some("large")).is_err());
+        assert_eq!(bus.inference_index(&c, Some("small")).unwrap(), 4);
+        assert!(bus.inference_index("lead", Some("large")).is_ok());
+        assert!(bus.inference_index(&a, Some("small")).is_err());
     }
 
     #[test]

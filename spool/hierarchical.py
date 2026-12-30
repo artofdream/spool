@@ -5,36 +5,9 @@ from collections import Counter
 
 from .board import Board, distribution
 from .protocols import RoleProtocol, Run, StagedDiscussion
+from .reports import digest, encode
 from .research import FOCI, evidence, generate, percent, valid_local
 from .tree import Tree
-
-
-def encode(value):
-    return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
-
-
-def digest(reports):
-    """Count every vote. Bound the evidence passed into a single model context."""
-    items = []
-    for key, text in reports.items():
-        vote = json.loads(text)
-        if not isinstance(vote, dict) or not valid_local("estimate", vote):
-            raise ValueError("Invalid report")
-        items.append((vote["p"], key, vote["text"]))
-    items.sort()
-    scores = [item[0] for item in items]
-    stats = distribution(scores)
-    # Deterministic quantiles keep dissent visible even on a large team.
-    sample = (
-        [items[i * (len(items) - 1) // 5] for i in range(6)]
-        if len(items) > 6
-        else items
-    )
-    return (
-        f"{len(scores)} reports. Mean YES {stats['mean']:.2f}%, median {stats['median']}%, "
-        f"range {scores[0]}–{scores[-1]}%. Selected reasons across that range:\n"
-        + "\n".join(f"{key} gave {p}% YES. {reason}" for p, key, reason in sample)
-    )
 
 
 class HierarchicalProtocol(RoleProtocol):

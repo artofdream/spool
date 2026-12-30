@@ -45,7 +45,7 @@
       <button id="followup"><i data-icon="messages"></i>Ask a follow-up</button>
       <section class="panel" aria-label="Final answer distribution">
         <div class="row"><h2 id="distribution">Final answers</h2><span class="verified" id="verified"></span></div>
-        <div id="teams" aria-label="Average final probability of YES by team" hidden></div>
+        <div id="teams" aria-label="Group forecasts" hidden></div>
         <div class="plot">
           <div class="metric">
             <p>Mean probability of YES</p>
@@ -88,6 +88,8 @@
       <button id="peer_to_peer" aria-pressed="true"><i data-icon="peers"></i>Peer-to-peer</button>
       <button id="hierarchical" aria-pressed="false"><i data-icon="tree"></i>Hierarchical</button>
       <button id="debate" aria-pressed="false" hidden><i data-icon="debate"></i>Debate</button>
+      <button id="recursive" aria-pressed="false" hidden><i data-icon="recursive"></i>Recursive</button>
+      <button id="committee" aria-pressed="false" hidden><i data-icon="committee"></i>Committee</button>
     </div>
     <p id="route" aria-live="polite">Broadcast your question to the entire swarm.</p>
     <form id="ask">

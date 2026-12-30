@@ -52,6 +52,23 @@ class SwarmProtocol(Protocol):
         ...
 
 
+class Participants(dict):
+    """Bind tools only after the router admits the identity to this run."""
+
+    def __init__(self, bus, data, observe):
+        super().__init__(user=Harness("user", bus))
+        self.bus, self.data, self.observe = bus, data, observe
+
+    def bind(self, key, *, researcher):
+        if key in self:
+            raise ValueError("Duplicate participant")
+        self[key] = (
+            PolymarketHarness(key, self.bus, self.data.market, self.data, self.observe)
+            if researcher
+            else Harness(key, self.bus, self.observe)
+        )
+
+
 class RoleProtocol:
     """Shared inference, tool binding and recording for role-based protocols."""
 
@@ -92,17 +109,12 @@ class RoleProtocol:
         ) as bus:
             bus.metrics = usage
             bus.backend = request.backend
-            tools = {
-                key: PolymarketHarness(
-                    key, bus, request.data.market, request.data, observe
-                )
-                if key in researchers
-                else Harness(key, bus, observe)
-                for key in network.roles
-            }
-            tools["user"] = Harness("user", bus)
+            tools = Participants(bus, request.data, observe)
+            for key in network.roles:
+                tools.bind(key, researcher=key in researchers)
             study = discussion(request, network, bus, tools)
-            await study.execute()
+            # A dynamic protocol may only know its actual population at completion.
+            header.update(await study.execute() or {})
 
         meta = dict(
             **header,

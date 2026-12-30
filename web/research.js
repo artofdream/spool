@@ -45,7 +45,7 @@ function error(e) {
   show('error', Boolean(e));
 }
 
-function draw(stats, midpoint) {
+function draw(stats, midpoint, unit = 'agents') {
   text('verified', '✓ ' + num(stats.count) + ' counted');
   text('mean', pct(stats.mean));
   text('median', pct(stats.median));
@@ -59,7 +59,7 @@ function draw(stats, midpoint) {
   });
   const max = Math.max(...bins.map(b => b.n));
   const peak = bins.find(b => b.n === max);
-  const label = b => b.start + '–' + b.end + '% YES · ' + num(b.n) + ' agents';
+  const label = b => b.start + '–' + b.end + '% YES · ' + num(b.n) + ' ' + (b.n === 1 ? unit.slice(0,-1) : unit);
   const reset = () => text('tip', 'Most common range · ' + label(peak));
   reset();
   $('bars').replaceChildren(...bins.map(b => {
@@ -81,16 +81,20 @@ function draw(stats, midpoint) {
   }));
 }
 
-function drawTeams(stats) {
-  show('teams', Boolean(stats));
-  if (!stats) return;
-  $('teams').replaceChildren(...Object.entries(teams).map(([side,label]) => {
+function drawTeams(stats, forecasts) {
+  show('teams', Boolean(stats || forecasts));
+  if (!stats && !forecasts) return;
+  $('teams').classList.toggle('proposals', Boolean(forecasts));
+  const rows = forecasts
+    ? Object.values(forecasts).map((p,i) => ['Group ' + (i+1), p])
+    : Object.entries(teams).map(([side,label]) => [label + ' · ' + num(stats[side].count), stats[side].mean]);
+  $('teams').replaceChildren(...rows.map(([label, p]) => {
     const row = document.createElement('div'), value = document.createElement('b');
     const track = document.createElement('span'), bar = document.createElement('i');
-    value.textContent = pct(stats[side].mean) + ' YES';
-    bar.style.width = stats[side].mean + '%';
+    value.textContent = pct(p) + ' YES';
+    bar.style.width = p + '%';
     track.append(bar);
-    row.append(label + ' · ' + num(stats[side].count), value, track);
+    row.append(label, value, track);
     return row;
   }));
 }
@@ -119,7 +123,7 @@ async function search(start = 0) {
         const answer = JSON.parse(p.message), b = document.createElement('b');
         b.textContent = answer.p + '% YES';
         cell.append(b, answer.text);
-      } else if (current.protocol === 'hierarchical') {
+      } else if (['hierarchical','recursive','committee'].includes(current.protocol)) {
         const report = JSON.parse(p.message);
         cell.textContent = report.p + '% YES · ' + report.text;
       } else cell.textContent = p.message;
@@ -132,7 +136,7 @@ async function search(start = 0) {
   } catch (e) { if (id === sequence) error(e); }
 }
 
-const labels = {peer_to_peer:'Peer-to-peer', hierarchical:'Hierarchical', debate:'Debate'};
+const labels = {peer_to_peer:'Peer-to-peer', hierarchical:'Hierarchical', debate:'Debate', recursive:'Recursive', committee:'Committee'};
 const controls = new Map(Object.keys(labels).map(name => [name, $(name)]));
 const protocolLabel = name => options?.[name]?.label || labels[name] || name.replaceAll('_', ' ');
 const teams = {pro:'YES team', con:'NO team'};
@@ -166,10 +170,15 @@ function selectProtocol(name) {
   protocol = name;
   for (const [id,button] of controls) button.setAttribute('aria-pressed', id === name);
   const tree = name === 'hierarchical', cfg = options[name], count = sizes[name];
-  text('count', num(count) + (tree ? ' workers' : ' agents'));
+  const unit = tree ? ' workers' : name === 'committee' ? ' members' : ' agents';
+  text('count', (name === 'recursive' ? 'Up to ' : '') + num(count) + (count === 1 ? unit.slice(0,-1) : unit));
   let route = cfg.route || 'Broadcast your question to all ' + num(count) + ' agents.';
   if (tree) route = 'Message the ' + modelName(cfg.models.orchestrator) + ' orchestrator. It delegates to ' + cfg.managers + (cfg.managers === 1 ? ' manager.' : ' managers.');
   if (name === 'debate') route = 'YES and NO teams · ' + num(count / 2) + ' per side · ' + rounds(cfg.rounds) + ' of challenges and replies.';
+  if (name === 'committee') route = cfg.groups + ' independent groups of ' + num(count / cfg.groups) + ' each send a forecast through a delegate to one judge.';
+  if (name === 'recursive') route = count === 1 || !cfg.max_depth || cfg.max_calls < 3
+    ? 'The lead answers alone with these limits.'
+    : 'The lead can ask specialists for help · Depth limit ' + cfg.max_depth + ' · ' + num(cfg.max_calls) + ' model calls max.';
   text('route', cfg.unavailable || route);
   $('send').disabled = pending || Boolean(cfg.unavailable);
   mesh(name);
@@ -270,12 +279,13 @@ function display(run) {
   current = run;
   const done = run.stage === 'complete', failed = run.stage === 'failed';
   const tree = run.protocol === 'hierarchical', debate = run.protocol === 'debate';
+  const recursive = run.protocol === 'recursive', committee = run.protocol === 'committee';
   const cfg = options[run.protocol] || {disabled:true};
   if (changed) {
     sequence++;
     error();
-    const n = run.workers || run.agents;
-    if (n >= cfg.min && n <= cfg.max) sizes[run.protocol] = n;
+    const n = run.max_agents || run.members || run.workers || run.agents;
+    if (n >= cfg.min && n <= cfg.max && (n-cfg.min)%cfg.step === 0) sizes[run.protocol] = n;
     selectMarket({question:run.contract,link:run.link});
     selectProtocol(cfg.disabled ? defaultProtocol : run.protocol);
     $('question').value = $('notes').value = '';
@@ -294,8 +304,10 @@ function display(run) {
   show('answer', done);
   show('result', done);
   show('followup', !cfg.disabled);
-  const title = tree ? 'Orchestrator' : protocolLabel(run.protocol);
-  text('label', title + ' · ' + (debate ? rounds(run.rounds) : modelName(run.model)) + ' · ' + num(run.agents) + ' agents');
+  const title = tree ? 'Orchestrator' : committee ? 'Committee judge' : recursive ? 'Recursive lead' : protocolLabel(run.protocol);
+  const limit = recursive && !done;
+  const population = limit ? run.max_agents : run.agents;
+  text('label', title + ' · ' + (debate ? rounds(run.rounds) : modelName(run.model)) + ' · ' + (limit ? 'Up to ' : '') + num(population) + (population === 1 ? ' agent' : ' agents'));
   text('asked', run.question);
   text('context', run.notes);
   text('contract', (run.contract === run.question ? 'Polymarket' : run.contract) + ' ↗');
@@ -317,9 +329,14 @@ function display(run) {
     } else if (run.protocol === 'peer_to_peer' && !cfg.channels.peer.direct_messages) {
       phases = ['snapshot','initial','broadcast','review'];
     }
-    const [stage,number] = debate ? run.stage.split('_') : [run.stage];
-    const [label,hint] = cfg.stages?.[run.stage] || stages[stage] || [run.stage.replaceAll('_', ' '), ''];
-    text('phase', number ? label + ' · Round ' + number + ' of ' + run.rounds : label);
+    if (recursive) {
+      const levels = Array.from({length:run.max_depth+1}, (_,i) => i);
+      phases = ['snapshot', ...levels.map(i=>'assess_'+i), ...levels.reverse().map(i=>'resolve_'+i)];
+    }
+    const [stage,number] = debate || recursive ? run.stage.split('_') : [run.stage];
+    const [label,hint] = cfg.stages?.[stage] || stages[stage] || [run.stage.replaceAll('_', ' '), ''];
+    const suffix = recursive ? ' · Depth ' + number : ' · Round ' + number + ' of ' + run.rounds;
+    text('phase', number ? label + suffix : label);
     text('explain', hint);
     text('amount', run.total ? num(run.done) + ' / ' + num(run.total) : '');
     if (run.total && phases.includes(run.stage)) $('progress').value = (phases.indexOf(run.stage) + run.done / run.total) / phases.length;
@@ -327,15 +344,23 @@ function display(run) {
     timer = setTimeout(refresh, 1200);
     return;
   }
-  text('answer', tree ? run.decision.p + '% YES. ' + run.decision.text
+  text('answer', run.decision ? run.decision.p + '% YES. ' + run.decision.text
     : 'The swarm estimates a ' + pct(run.stats.mean) + ' chance of YES, compared with a market midpoint of ' + pct(run.midpoint * 100) + '.');
-  text('distribution', tree ? 'Worker estimates' : debate ? 'After the debate' : 'Final answers');
-  drawTeams(run.team_stats);
-  draw(tree ? run.worker_stats : run.stats, run.midpoint);
+  const heading = committee ? 'Group forecasts' : recursive ? (run.specialists ? 'Specialist reports' : 'Lead forecast')
+    : tree ? 'Worker estimates' : debate ? 'After the debate' : 'Final answers';
+  text('distribution', heading);
+  drawTeams(run.team_stats, run.forecasts);
+  draw(run.worker_stats || run.committee_stats || run.specialist_stats || run.stats, run.midpoint, committee ? 'groups' : 'agents');
   const details = [];
-  if (tree || debate) {
+  if (recursive) {
+    details.push(num(run.agents) + ' of ' + num(run.max_agents) + ' agents used', 'Agents by depth · ' + run.depth_counts.join(' → '),
+      num(run.call_attempts) + ' of ' + num(run.max_calls) + ' model calls used');
+  }
+  if (tree || debate || recursive || committee) {
+    const counts = {orchestrator:1,manager:run.managers,worker:run.workers,lead:1,specialist:run.specialists,
+      member:run.members,delegate:run.groups,judge:1};
     for (const [role,model] of Object.entries(run.models)) {
-      const count = debate ? run.agents / 2 : {orchestrator:1,manager:run.managers,worker:run.workers}[role];
+      const count = debate ? run.agents / 2 : counts[role];
       details.push(num(count) + ' × ' + (teams[role] || role) + ' · ' + modelName(model));
     }
     details.push(num(run.traffic.direct || 0)+' direct messages',num(run.traffic.board || 0)+' board posts');
@@ -353,10 +378,11 @@ function display(run) {
   const hasPosts = Boolean(run.stats.boards);
   show('boards', hasPosts);
   $('find').value = '';
-  const filters = debate ? {argument:'Arguments',challenge:'Challenges',rebuttal:'Rebuttals'} : {research:'Research'};
+  const filters = debate ? {argument:'Arguments',challenge:'Challenges',rebuttal:'Rebuttals'}
+    : committee ? {proposal:'Group forecasts',research:'Research'} : {research:'Research'};
   $('type').replaceChildren(...Object.entries({final_answer:'Final answers',...filters,'':'All public posts'})
     .map(([key,label]) => new Option(label,key)));
-  $('type').value = debate ? '' : run.private_final ? 'research' : 'final_answer';
+  $('type').value = debate || committee ? '' : run.private_final ? 'research' : 'final_answer';
   if (hasPosts) search();
 }
 
@@ -442,9 +468,11 @@ $('setLink').onsubmit = e => {
 $('population').onclick = () => {
   const cfg = options[protocol], tree = protocol === 'hierarchical';
   Object.assign($('agents'), {min:cfg.min,max:cfg.max,step:cfg.step,value:sizes[protocol]});
-  text('sizeLabel',tree ? 'Workers' : 'Agents');
+  text('sizeLabel',tree ? 'Workers' : protocol === 'committee' ? 'Members' : protocol === 'recursive' ? 'Agent limit' : 'Agents');
   const hints = {
     hierarchical:'Each manager can supervise 1 to 100 workers.',
+    recursive:'The lead counts toward the limit of ' + cfg.max_agents + '. Agents can ask up to ' + cfg.max_children + ' specialists for help at uncertainty ' + cfg.uncertainty_threshold + '/100 or higher.',
+    committee:'Choose a multiple of ' + cfg.groups + '. Each group has one additional delegate. A separate judge evaluates all forecasts.',
     peer_to_peer:'Choose a multiple of eight from 16 to 10,000. Peers research in groups of eight.',
     debate:'Choose an even number from 2 to 10,000. Each YES agent faces one NO agent for ' + rounds(cfg.rounds) + '.',
   };

@@ -25,7 +25,7 @@ from spool.research import MARKET, PATTERNS
 from spool.runner import ProtocolCatalog
 
 QUESTION = Replay(MARKET).market["question"]
-MODES = ["peer_to_peer", "hierarchical", "debate"]
+MODES = ["peer_to_peer", "hierarchical", "debate", "recursive", "committee"]
 
 
 async def model(request):
@@ -33,6 +33,12 @@ async def model(request):
     pattern = payload["structured_outputs"]["regex"]
     kind = next(name for name, p in PATTERNS.items() if p == pattern)
     replies = {
+        "assessment": {
+            "p": 51,
+            "text": "Weak signal.",
+            "uncertainty": 80,
+            "question": "Is liquidity adequate?",
+        },
         "research": {"tool": "get_market_price"},
         "ask": {"pick": 1, "text": "What about the spread?"},
         "answer": {"text": "YES bid 49 and ask 53 cents."},
@@ -93,7 +99,7 @@ class JobTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertTrue(blocked.isError)
             self.assertIsNone(self.jobs.task)
-            for mode, count in zip(MODES, [16, 1, 8], strict=True):
+            for mode, count in zip(MODES, [16, 1, 8, 1, 1], strict=True):
                 run = await call("ask_swarm", question=QUESTION, protocol=mode)
                 while run["stage"] not in {"complete", "failed"}:
                     run = await call("swarm_result", run_id=run["id"])
@@ -150,8 +156,28 @@ class JobTests(unittest.IsolatedAsyncioTestCase):
             protocol.routes = {name: self.url for name in protocol.models.values()}
         results = await hf_worker.research(catalog, protocols, spec, MARKET)
         self.assertEqual([r["protocol"] for r in results], MODES)
-        self.assertEqual([r["calls"] for r in results], [80, 14, 32])
-        self.assertEqual([r["stats"]["count"] for r in results], [16, 1, 8])
+        self.assertEqual([r["calls"] for r in results], [80, 14, 32, 10, 13])
+        self.assertEqual([r["stats"]["count"] for r in results], [16, 1, 8, 1, 1])
+        self.assertEqual(results[3]["depth_counts"], [1, 2, 4])
+        self.assertEqual(results[4]["committee_stats"]["count"], 3)
+        lines = [
+            hf_worker.MARKER + json.dumps({**row, "gpu": "NVIDIA H200"})
+            for row in results
+        ]
+        self.assertEqual(
+            len(hf_jobs.results(lines, dict(spec, gpu="H200"))), len(MODES)
+        )
+        for index, changes in [
+            (3, {"depth_counts": [1, 6]}),
+            (3, {"call_attempts": 13}),
+            (4, {"forecasts": {}}),
+        ]:
+            bad = lines.copy()
+            bad[index] = hf_worker.MARKER + json.dumps(
+                {**results[index], "gpu": "NVIDIA H200", **changes}
+            )
+            with self.assertRaisesRegex(RuntimeError, "Inconsistent job"):
+                hf_jobs.results(bad, dict(spec, gpu="H200"))
         self.assertEqual(results[1]["worker_stats"]["count"], 8)
         self.assertEqual(results[2]["team_stats"]["pro"]["count"], 4)
         self.assertEqual(results[0]["traffic"], {"board": 33, "direct": 48})

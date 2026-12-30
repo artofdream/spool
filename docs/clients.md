@@ -36,18 +36,22 @@ Reconnect the client to refresh its tool list. Ask it to make these calls using 
 2. Call `swarm_result(run_id="<returned id>")`. Each poll waits up to five seconds. Repeat until `stage` is `complete` or `failed`. Allow time for cold model startup.
 3. Report `decision.p` and compare it with `worker_stats.mean`. Repeat with `peer_to_peer` for the individual vote distribution or `debate` for `team_stats.pro` and `team_stats.con`. Probabilities in these results are percentages.
 
+For `recursive`, compare the lead's `decision` with `specialist_stats`. Check `depth_counts` and `call_attempts` for the actual work. A lead can answer without spawning anyone. For `committee`, compare the judge's `decision` with each delegate's probability in `forecasts`.
+
 The host chooses the snapshot, model endpoints, permissions and populations. The same `chat.default_protocol` and `allow_protocol_switch` settings apply here and in the chat UI. A run uses a fresh router and temporary message log. Clients do not join the internal vote. Only one run can execute at a time. Each client ID can fetch its most recent result until the bridge exits. Treat `--protocols` as permission to consume inference capacity.
 
 ### Compatibility checks
 
-We exercised all 12 combinations on the recorded NVIDIA question with the versions listed above. Each native CLI called `ask_swarm` and then `swarm_result` over MCP. The checks used scripted model responses at both the client and swarm endpoints to make tool calls deterministic. They exercised the actual relay, Python protocol, Rust router and result validation. The [Hugging Face run](huggingface.md#measured-run) tested the same protocols separately with real Qwen inference.
+We exercised all 20 combinations on the recorded NVIDIA question. Each native CLI called `ask_swarm` and then `swarm_result` over MCP. The checks used scripted model responses at both endpoints to exercise the relay, Python protocol, Rust router and result validation reproducibly. The [Hugging Face run](huggingface.md#measured-run) tested Peer-to-peer, Hierarchical and Debate separately with real Qwen inference. We also ran smaller Recursive and Committee examples locally with Qwen3.5-2B.
 
-| Client | Peer-to-peer | Hierarchical | Debate |
-|---|---|---|---|
-| OpenCode | 16 votes | 8 worker reports, 1 decision | 4 + 4 votes |
-| Pi | 16 votes | 8 worker reports, 1 decision | 4 + 4 votes |
-| Hermes Agent | 16 votes | 8 worker reports, 1 decision | 4 + 4 votes |
-| OpenClaw | 16 votes | 8 worker reports, 1 decision | 4 + 4 votes |
+| Client | Peer-to-peer | Hierarchical | Debate | Recursive | Committee |
+|---|---|---|---|---|---|
+| OpenCode | 16 votes | 8 worker reports, 1 decision | 4 + 4 votes | 6 specialists, 1 decision | 3 forecasts, 1 decision |
+| Pi | 16 votes | 8 worker reports, 1 decision | 4 + 4 votes | 6 specialists, 1 decision | 3 forecasts, 1 decision |
+| Hermes Agent | 16 votes | 8 worker reports, 1 decision | 4 + 4 votes | 6 specialists, 1 decision | 3 forecasts, 1 decision |
+| OpenClaw | 16 votes | 8 worker reports, 1 decision | 4 + 4 votes | 6 specialists, 1 decision | 3 forecasts, 1 decision |
+
+On one CPU host, Hermes intermittently failed to import its MCP 2.3.0 SDK during tool discovery. We preloaded the installed `mcp` module in the isolated Hermes environment for the Recursive and Committee checks. If either tool is missing, check the Hermes gateway log for import errors and reconnect after starting the bridge.
 
 For OpenClaw we set `tools.toolSearch` to `false` in an isolated profile so the model received the full tool schemas directly. With tool search enabled, ask the client to discover Spool tools first. For Pi, use direct exposure as shown in the README.
 

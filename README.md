@@ -48,12 +48,14 @@ A protocol determines who receives your question, how agents exchange evidence a
 | [**Peer-to-peer**](docs/protocols.md#peer-to-peer) | All 16 peers read the broadcast. They research in groups of eight and contact peers on other boards. | A chart of all 16 verified votes. |
 | [**Hierarchical**](docs/protocols.md#hierarchical) | A 9B orchestrator gets a private message. It delegates to two 2B managers, who supervise eight 0.6B workers in total. | One decision from the lead and a chart of worker estimates. |
 | [**Debate**](docs/protocols.md#debate) | Two teams of four use the 2B model to argue opposite sides. Each YES agent and its NO opponent challenge each other’s evidence. | All eight votes, the mean YES estimate for each team and a log of public posts. |
+| [**Recursive**](docs/protocols.md#recursive) | The lead can ask specialists to check gaps in its evidence. Specialists can do the same, up to two levels deep. | A lead decision, specialist estimates and the number of agents used at each depth. |
+| [**Committee**](docs/protocols.md#committee) | Nine members work in three isolated groups. Each group's delegate sends one forecast to a judge. | The judge's answer alongside the three competing forecasts. |
 
 ## Chat with a swarm
 
 Use the [CPU setup](#local-cpu) for a first run, [connect a GPU](#local-or-remote-gpu) for inference, or [call the API](#use-your-own-ui) from another application.
 
-![Spool chat with Peer-to-peer, Hierarchical and Debate modes and an NVIDIA earnings question](docs/chat.png)
+![Spool chat with Peer-to-peer, Hierarchical, Debate, Recursive and Committee modes and an NVIDIA earnings question](docs/chat.png)
 
 ## Connect the UI to your swarm
 
@@ -71,7 +73,7 @@ flowchart TD
 
 ### Local CPU
 
-After [Getting Started](#getting-started), run these commands to try all three protocols on Linux x86-64. The first command downloads about 7.4 GB of quantized models. Omit `--hierarchical` for the smaller 2B installation, which supports Peer-to-peer, Debate and the [Relay tutorial](#build-a-communication-protocol).
+After [Getting Started](#getting-started), run these commands to try all five protocols on Linux x86-64. The first command downloads about 7.4 GB of quantized models. Omit `--hierarchical` for the smaller 2B installation, which supports Peer-to-peer, Debate, Recursive, Committee and the [Relay tutorial](#build-a-communication-protocol).
 
 ```sh
 python scripts/local_model.py --hierarchical
@@ -80,13 +82,13 @@ python -m spool
 
 Open [Chat](http://127.0.0.1:3000), select a protocol, choose a stock contract and send a question. Spool shares one live Polymarket snapshot across the swarm. Agents can read your notes. They cannot browse or place orders. **History** reopens completed chats. The [dashboard](http://127.0.0.1:3000/dashboard) still runs the original two-round forecast with a live chart and individual inboxes.
 
-To start in **Debate**, change `chat.default_protocol` in [swarm.yaml](swarm.yaml) to `debate` and restart Spool. The other choices are `peer_to_peer` and `hierarchical`. Set `chat.allow_protocol_switch` to `false` to pin the selection in both chat and the API.
+To start in **Debate**, change `chat.default_protocol` in [swarm.yaml](swarm.yaml) to `debate` and restart Spool. The other choices are `peer_to_peer`, `hierarchical`, `recursive` and `committee`. Set `chat.allow_protocol_switch` to `false` to pin the selection in both chat and the API.
 
-Each protocol has its own population, models, prompts and communication settings. See the [protocol guide](docs/protocols.md) for YAML examples and multi-model vLLM, the [research guide](docs/research.md) for solo comparisons and optional OpenRouter summaries, and the [roadmap](docs/roadmap.md) for Recursive and Committee.
+Each protocol has its own population, models, prompts and communication settings. See the [protocol guide](docs/protocols.md) for YAML examples and multi-model vLLM, the [research guide](docs/research.md) for solo comparisons and optional OpenRouter summaries, and the [roadmap](docs/roadmap.md) for comparison tips.
 
 ### Local or remote GPU
 
-For Peer-to-peer and Debate, start the 2B model on the GPU machine in a separate [vLLM](https://docs.vllm.ai/en/latest/getting_started/installation/gpu/) environment. This example uses vLLM 0.22.1 on NVIDIA hardware.
+For Peer-to-peer, Debate, Recursive and Committee, start the 2B model on the GPU machine in a separate [vLLM](https://docs.vllm.ai/en/latest/getting_started/installation/gpu/) environment. This example uses vLLM 0.22.1 on NVIDIA hardware.
 
 ```sh
 vllm serve Qwen/Qwen3.5-2B --host 127.0.0.1 --port 18400 \
@@ -164,7 +166,7 @@ Replay the NVIDIA question on a rented RTX PRO 6000 with real Qwen models. The l
 
 ```sh
 python -m pip install -r requirements-hf.txt
-python -m scripts.hf_jobs --protocol peer_to_peer --protocol hierarchical --protocol debate
+python -m scripts.hf_jobs --protocol recursive --protocol committee
 ```
 
 Sign in with `hf auth login` and add `--submit` to start a **paid job**. The [Hugging Face guide](docs/huggingface.md) covers costs, data sent to the worker, cancellation and results from a three-protocol run.
@@ -175,7 +177,7 @@ Sign in with `hf auth login` and add `--submit` to start a **paid job**. The [Hu
 
 [Watch the 20-second film](https://github.com/matt-quant-heads-io/spool/raw/refs/heads/main/media/spool.mp4) · [Rebuild the animation](media/README.md)
 
-The film shows the three protocols, then follows a **Peer-to-peer** swarm. In the [NVIDIA earnings run](media/README.md#what-the-numbers-measure), **109,000 Qwen3-0.6B agents** exchanged 327,000 direct messages and posted 109,000 final answers.
+The film introduces Peer-to-peer, Hierarchical and Debate, then follows a **Peer-to-peer** swarm. In the [NVIDIA earnings run](media/README.md#what-the-numbers-measure), **109,000 Qwen3-0.6B agents** exchanged 327,000 direct messages and posted 109,000 final answers.
 
 This replay used five model calls per agent on **8 × H200** and one recorded Polymarket snapshot. Active machine time was **10 min 48.7 s**, or **$5.72** prorated, excluding setup, idle time and transfers. The film closes with the separate two-call benchmark below.
 
@@ -291,7 +293,7 @@ To **ask a whole swarm** from any of the four clients, install the local models 
 
 > Use Spool’s `ask_swarm` with protocol `debate`. Will NVIDIA (NVDA) Q4 Data Center revenue be above $125B? Call `swarm_result` with the returned ID until the run finishes. Give me the mean YES estimate for each team.
 
-You can also select `peer_to_peer`, `hierarchical` or omit the protocol to use the YAML default. See the [client test results and setup notes](docs/clients.md#ask-a-swarm).
+You can also select `peer_to_peer`, `hierarchical`, `recursive` or `committee`. Omit the protocol to use the YAML default. See the [client test results and setup notes](docs/clients.md#ask-a-swarm).
 
 ## File structure
 
@@ -311,6 +313,9 @@ spool/
 │   ├── roles.py           Role settings and delivery permissions
 │   ├── hierarchical.py    Delegation, team reports and the final decision
 │   ├── debate.py          Opposing teams, challenges and rebuttals
+│   ├── recursive.py       On-demand specialists and bounded delegation
+│   ├── committee.py       Independent groups, competing forecasts and a judge
+│   ├── reports.py         Forecast prompts, report summaries and replay checks
 │   ├── relay.py           Opt-in scout and reviewer protocol tutorial
 │   ├── tree.py            Management teams and reporting lines
 │   ├── models.py          Local inference and model endpoints

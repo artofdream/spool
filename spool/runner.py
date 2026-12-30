@@ -5,17 +5,26 @@ import json
 import os
 from pathlib import Path
 
+from .committee import CommitteeProtocol
 from .data import Replay, Unavailable
 from .debate import DebateProtocol
 from .hierarchical import HierarchicalProtocol
 from .models import model_routes
 from .protocols import PeerToPeerProtocol, Run, SwarmProtocol
+from .recursive import RecursiveProtocol
 from .relay import RelayProtocol
 from .roles import PeerRole
 
 PROTOCOLS = {
     cls.name: cls
-    for cls in (PeerToPeerProtocol, HierarchicalProtocol, DebateProtocol, RelayProtocol)
+    for cls in (
+        PeerToPeerProtocol,
+        HierarchicalProtocol,
+        DebateProtocol,
+        RecursiveProtocol,
+        CommitteeProtocol,
+        RelayProtocol,
+    )
 }
 
 
@@ -40,10 +49,12 @@ def completed(path: Path):
     snapshot = Replay(path / "snapshot.json")
     protocol = meta.get("protocol", "peer_to_peer")
     board, detail = PROTOCOLS[protocol].results(path, meta)
+    # Role protocols record the full verified result. Original peer logs predate
+    # role settings, so compare only the fields those logs actually contain.
     if board.stats != meta["stats"] or any(
-        detail[k] != meta[k]
-        for k in ("worker_stats", "team_stats", "traffic")
-        if k in detail
+        meta[key] != value
+        for key, value in detail.items()
+        if key in meta or protocol != PeerToPeerProtocol.name
     ):
         raise ValueError("Answers do not match the saved run")
     return {
@@ -63,6 +74,7 @@ def completed(path: Path):
         "as_of": snapshot.snapshot["as_of"],
         "tools": meta["tools"],
         "duration": meta["clock_s"],
+        "usage": meta.get("usage", {}),
         "stats": board.stats,
     }, board
 

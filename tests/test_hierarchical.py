@@ -239,7 +239,7 @@ class HierarchyTests(unittest.IsolatedAsyncioTestCase):
                 "link": Replay(MARKET).market["url"],
                 "notes": "private note",
             }
-            for proto in ("bogus", "committee"):
+            for proto in ("bogus", "relay"):
                 self.assertEqual(
                     (
                         await client.post(

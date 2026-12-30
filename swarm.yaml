@@ -29,7 +29,8 @@ agents:
 # The chat accepts a protocol name and a population. Prompts, models and
 # permissions are trusted server settings. Restart Spool after editing.
 chat:
-  # Choose peer_to_peer, hierarchical or debate. Set the switch to false to pin this protocol.
+  # Choose peer_to_peer, hierarchical, debate, recursive or committee.
+  # Set the switch to false to pin this protocol.
   default_protocol: peer_to_peer
   allow_protocol_switch: true
   peer_to_peer:
@@ -91,6 +92,62 @@ chat:
         system_prompt: >-
           Make the strongest evidence-based case for NO. Challenge the YES
           argument and acknowledge any weakness in your own evidence.
+        direct_messages: true
+        read_boards: true
+        post_boards: true
+  recursive:
+    # The lead counts toward the agent cap. Only uncertain branches grow.
+    max_agents: 7
+    max_depth: 2
+    max_children: 2
+    max_calls: 12
+    uncertainty_threshold: 60
+    roles:
+      lead:
+        model: Qwen/Qwen3.5-2B
+        system_prompt: >-
+          Forecast the contract. Identify a gap in your evidence and ask a
+          specific market question. Weigh specialist reports when available.
+        direct_messages: true
+        read_boards: true
+        post_boards: true
+      specialist:
+        model: Qwen/Qwen3.5-2B
+        system_prompt: >-
+          Investigate the parent's question using your assigned market signal.
+          Describe remaining uncertainty and report your own YES estimate.
+        direct_messages: true
+        read_boards: true
+        post_boards: true
+  committee:
+    # Members are split evenly. Each group gets one additional delegate.
+    groups: 3
+    members: 9
+    focuses:
+      - Check the exact settlement terms and the threshold.
+      - Assess liquidity and how much to trust the current quote.
+      - Look for changes in recent prices and volume.
+    roles:
+      member:
+        model: Qwen/Qwen3.5-2B
+        system_prompt: >-
+          Form an independent estimate. Explain how the observation affects it.
+        direct_messages: true
+        read_boards: true
+        post_boards: true
+      delegate:
+        model: Qwen/Qwen3.5-2B
+        system_prompt: >-
+          Reconcile your group's research. Submit one competing forecast
+          with its strongest supporting observation.
+        direct_messages: true
+        read_boards: true
+        post_boards: true
+      judge:
+        model: Qwen/Qwen3.5-2B
+        system_prompt: >-
+          Evaluate the reasoning behind every group forecast.
+          Give a final YES probability and explain your judgment.
         direct_messages: true
         read_boards: true
         post_boards: true

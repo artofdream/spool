@@ -29,6 +29,13 @@ QUESTION = (
     r"[A-Za-z0-9$][A-Za-z0-9 ,%$'./<>-]{4,115}[A-Za-z0-9%]\?"
 )
 PATTERNS = {
+    "assessment": (
+        r'\{"p":(100|[1-9][0-9]?|0),"text":"'
+        + BODY
+        + r'","uncertainty":(100|[1-9][0-9]?|0),"question":"'
+        + BODY
+        + r'\??"\}'
+    ),
     "research": r'\{"tool":"(get_market_price|get_price_history|get_order_book)"\}',
     "estimate": r'\{"p":(100|[1-9][0-9]?|0),"text":"' + BODY + r'"\}',
     "ask": r'\{"pick":[1-7],"text":"' + BODY + r'\?"\}',
@@ -237,13 +244,21 @@ class Usage:
 
 def llama_schema(kind):
     """The local llama.cpp server accepts JSON schema instead of vLLM regex."""
+    score = {"type": "integer", "minimum": 0, "maximum": 100}
+    brief = {"type": "string", "minLength": 1, "maxLength": 150}
     fields = {
         "research": {
             "tool": {
                 "enum": ["get_market_price", "get_price_history", "get_order_book"]
             }
         },
-        "estimate": {"p": {"type": "integer", "minimum": 0, "maximum": 100}},
+        "estimate": {"p": score},
+        "assessment": {
+            "p": score,
+            "text": brief,
+            "uncertainty": score,
+            "question": brief,
+        },
         "ask": {"pick": {"enum": list(range(1, 8))}},
         "challenge": {},
         "answer": {},
@@ -252,7 +267,7 @@ def llama_schema(kind):
         question = QUESTION if kind == "challenge" else BODY + r"\?"
         fields["text"] = {"type": "string", "pattern": "^" + question + "$"}
     elif kind != "research":
-        fields["text"] = {"type": "string", "minLength": 1, "maxLength": 150}
+        fields["text"] = brief
     return {
         "type": "json_schema",
         "json_schema": {
@@ -273,20 +288,22 @@ def valid_local(kind, row):
     if not isinstance(row, dict) or row.keys() != fields.keys():
         return False
     for k, spec in fields.items():
-        if k == "text" and (
-            not isinstance(row[k], str) or not 1 <= len(row[k].strip()) <= 150
+        if k in ("text", "question") and (
+            not isinstance(row[k], str) or not row[k].strip() or len(row[k]) > 150
         ):
             return False
         if "pattern" in spec and not re.fullmatch(spec["pattern"], row[k]):
             return False
-        if k in ("p", "pick") and (type(row[k]) is not int or not 0 <= row[k] <= 100):
+        if k in ("p", "pick", "uncertainty") and (
+            type(row[k]) is not int or not 0 <= row[k] <= 100
+        ):
             return False
         if "enum" in spec and row[k] not in spec["enum"]:
             return False
     return True
 
 
-async def generate(bus, owner, model, common, task, kind, seed):
+async def generate(bus, owner, model, common, task, kind, seed, *, budget=None):
     pattern = PATTERNS[kind]
     for attempt in range(3):
         body = {
@@ -304,6 +321,8 @@ async def generate(bus, owner, model, common, task, kind, seed):
         if bus.backend == "llama":
             del body["structured_outputs"]
             body["response_format"] = llama_schema(kind)
+        if budget is not None:
+            budget.charge(retry=attempt > 0)
         try:
             raw = await bus.request(owner, "chat", body=body)
             if bus.backend == "llama":

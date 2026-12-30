@@ -3,6 +3,7 @@
 import argparse
 import base64
 import io
+import itertools
 import json
 import math
 import tarfile
@@ -28,13 +29,16 @@ FILES = (
     "requirements.txt",
     "spool/__init__.py",
     "spool/board.py",
+    "spool/committee.py",
     "spool/data.py",
     "spool/debate.py",
     "spool/harness.py",
     "spool/hierarchical.py",
     "spool/models.py",
     "spool/protocols.py",
+    "spool/recursive.py",
     "spool/relay.py",
+    "spool/reports.py",
     "spool/research.py",
     "spool/roles.py",
     "spool/runner.py",
@@ -110,9 +114,37 @@ def results(lines, spec):
         row = records[protocol.name]
         size = spec.get("agents", protocol.settings()["size"])
         expected = protocol.participants(size)
+        if protocol.name == "recursive":
+            depths = row["depth_counts"]
+            population_valid = (
+                1 <= row["agents"] <= size
+                and row["max_agents"] == size
+                and 1 <= len(depths) <= expected["max_depth"] + 1
+                and depths[0] == 1
+                and all(
+                    0 < child <= parent * expected["max_children"]
+                    for parent, child in itertools.pairwise(depths)
+                )
+                and row["agents"] == row["specialists"] + 1 == sum(depths)
+                and row["agents"]
+                <= row["calls"]
+                <= row["call_attempts"]
+                <= expected["max_calls"]
+                and row["stats"]["count"] == 1
+            )
+        elif protocol.name == "committee":
+            population_valid = (
+                row["agents"] == expected["agents"] <= row["calls"]
+                and row["members"] == size
+                and row["groups"] == expected["groups"] == len(row["forecasts"])
+                and row["committee_stats"]["count"] == row["groups"]
+                and row["stats"]["count"] == 1
+            )
+        else:
+            population_valid = row["agents"] == expected["agents"]
         if (
             spec["gpu"] not in row["gpu"]
-            or row["agents"] != expected["agents"]
+            or not population_valid
             or row["models"] != expected["models"]
             or not math.isfinite(row["duration"])
             or row["duration"] <= 0
@@ -183,7 +215,7 @@ def main():
     parser.add_argument(
         "--agents",
         type=int,
-        help="Single-protocol population override. Counts workers in Hierarchical.",
+        help="Population override. Counts workers in Hierarchical, members in Committee, and caps Recursive including the lead.",
     )
     parser.add_argument("--flavor", choices=GPUS, default="rtx-pro-6000")
     parser.add_argument(

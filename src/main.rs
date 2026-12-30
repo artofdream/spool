@@ -19,6 +19,7 @@ struct Request {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 enum Operation {
+    Spawn,
     SendMessage { body: Send },
     ReadInbox { after_id: usize },
     ReadMessageBoards { board: String, after_id: usize },
@@ -136,6 +137,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     while let Some(line) = lines.next_line().await? {
         let Request { id, agent, op } = serde_json::from_str(&line)?;
         let result = match op {
+            Operation::Spawn => bus.spawn(&agent).map(|child| json!(child)),
             Operation::SendMessage { body } => bus.send(&agent, body).map(|v| json!(v)),
             Operation::ReadInbox { after_id } => bus.read(&agent, None, after_id).map(|v| json!(v)),
             Operation::ReadMessageBoards { board, after_id } => {

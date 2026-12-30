@@ -28,7 +28,7 @@ chat:
         post_boards: true
 ```
 
-To use all three protocols, keep all three blocks from the repository and set `allow_protocol_switch: true`. New chats use `default_protocol`. Switching protocols or markets clears the previous follow-up context. With switching disabled, the API returns HTTP 403 for a different configured protocol. Omitting a protocol block removes that choice from chat. History can still replay previous runs.
+To use all five protocols, keep all five blocks from the repository and set `allow_protocol_switch: true`. New chats use `default_protocol`. Switching protocols or markets clears the previous follow-up context. With switching disabled, the API returns HTTP 403 for a different configured protocol. Omitting a protocol block removes that choice from chat. History can still replay previous runs.
 
 For separate experiments, copy the complete file and start Spool with the desired copy.
 
@@ -43,12 +43,14 @@ python -m spool --config /tmp/spool-debate.yaml
 | `peer_to_peer` | `peer_to_peer.agents` | 16 peers | One final YES probability per peer |
 | `hierarchical` | `hierarchical.managers`, `hierarchical.workers` | One orchestrator, two managers, eight workers | The orchestrator's decision and a separate worker distribution |
 | `debate` | `debate.agents` split equally | Four YES advocates, four NO advocates, one round | The overall distribution and each team's mean probability of YES |
+| `recursive` | `recursive.max_agents` including the lead | One lead and up to six specialists | The lead's decision, specialist estimates and agents per depth |
+| `committee` | `committee.groups`, `committee.members` | Nine members, three delegates and one judge | The judge's decision and each group's forecast |
 
 The chat can change the population for one run. Prompts, models, permissions, manager counts and debate rounds are server settings. These population limits control inputs. The [hardware benchmarks](../bench/vast/README.md) use a different workload.
 
 ## Configure communication
 
-Each role has a model ID, a `system_prompt` and three boolean flags. Peer-to-peer uses one shared role directly under `chat.peer_to_peer`. Hierarchical and Debate use named entries under `roles`.
+Each role has a model ID, a `system_prompt` and three boolean flags. Peer-to-peer uses one shared role directly under `chat.peer_to_peer`. The other four protocols use named entries under `roles`.
 
 | Flag | Effect |
 | --- | --- |
@@ -56,7 +58,7 @@ Each role has a model ID, a `system_prompt` and three boolean flags. Peer-to-pee
 | `read_boards` | The agent can read its assigned boards. |
 | `post_boards` | The agent can write to its assigned boards. A final voter with posting disabled sends the vote privately to the user. |
 
-To use only boards, turn off DMs and enable both board permissions. To use only DMs, enable DMs and turn off both board permissions. Spool rejects disconnected roles at startup. In Hierarchical and Debate, a message travels through every enabled route. The recipient checks that duplicate deliveries match and uses the evidence once.
+To use only boards, turn off DMs and enable both board permissions. To use only DMs, enable DMs and turn off both board permissions. Spool rejects disconnected roles at startup. In Hierarchical, Debate, Recursive and Committee, reports travel through every enabled route. The recipient checks that duplicate deliveries match and uses the evidence once.
 
 A private message stays out of public board search. A model can repeat supplied information in its own output. Keep secrets out of questions and prompts.
 
@@ -107,9 +109,43 @@ The default hierarchy needs 14 successful model calls before retries. Every repo
 
 The orchestrator and managers share `management`. Each manager and its workers have a separate team board. Enable `inspect_worker_boards` to give the orchestrator a separate digest of published worker reports when it has read permission. Workers still count once.
 
+## Recursive
+
+Set `chat.default_protocol` to `recursive` or choose **Recursive** in Chat. The lead receives the request privately. Each agent checks a market observation and estimates how much evidence it lacks. This uncertainty score is separate from its YES probability. An agent can forecast 50% with no need for additional research.
+
+When uncertainty reaches the threshold, Spool passes the agent's follow-up question to new specialists. Each gets its own identity, market focus and parent link. Specialists can ask for help in turn. Rust creates the identities on demand and enforces the model assignment, routing and limits. Only the lead receives the original notes. Its follow-up question can still repeat information from them.
+
+All specialists see the same market snapshot. They can check a spread or recent price movement, but cannot fetch an earnings release. The uncertainty score is self-reported. A low score can still accompany a wrong answer.
+
+Edit these values under `chat.recursive` in [swarm.yaml](../swarm.yaml). Keep the `lead` and `specialist` entries under `roles`. Both default to the 2B model.
+
+| Setting | Default | Meaning |
+| --- | ---: | --- |
+| `max_agents` | 7 | Total cap including the lead, from 1 to 10,000. Chat may lower this for one run. |
+| `max_depth` | 2 | Lead at depth 0. Choose 0 to 10. |
+| `max_children` | 2 | Per-parent limit, from 1 to 8 direct children. |
+| `max_calls` | 12 | Total model attempts including retries, from 1 to 30,000. |
+| `uncertainty_threshold` | 60 | Spawn at or above this score, from 0 to 100. Set 0 to exercise all permitted branches. |
+
+The scheduler finishes each depth before assigning the next in stable parent order. It reserves one call for each new specialist and one for each parent that must reconsider its answer. A retry can use only spare capacity. An invalid response with no retry available fails the run. The default full tree takes **10 successful calls** across seven agents. A confident lead can finish in one call.
+
+Reports travel up the tree through private inboxes, a board per parent-child link, or both. Each parent reads its children's reports before reporting to its own parent. Only the lead votes. Inspect `decision`, `agents`, `depth_counts`, `call_attempts` and `specialist_stats` on the completed run. With no specialists, `depth_counts` is `[1]` and `specialist_stats` is null.
+
+## Committee
+
+Set `chat.default_protocol` to `committee` or choose **Committee** in Chat. The default run uses **13 agents and 13 successful calls**. All roles use the 2B model and start from the same request and market snapshot.
+
+1. **Members** form independent estimates. Each member reports only to its group's delegate.
+2. **Delegates** read every report in their own group. Each sends one forecast with a rationale. A delegate cannot read other groups' reports or the proposals sent to the judge.
+3. **The judge** reads all competing forecasts and their reasons, weighs the evidence and posts the only final answer. It cannot read raw member reports.
+
+Choose 2 to 8 `groups` under `chat.committee`. Set `members` to a multiple of the group count, with 1 to 100 members per group. Each group gets one additional delegate, and the whole run gets one judge. Supply one short instruction per group in `focuses` or omit that list to use the built-in market checks. The three role keys are `member`, `delegate` and `judge`.
+
+Read `decision` for the judge's probability and reason. The `forecasts` map contains one probability per delegate and `committee_stats` describes their distribution. The judge can disagree with the mean. Board search can show public `research`, `proposal` and `final_answer` posts. DM-only runs still include the numeric results in the response, while private report text stays out of board search.
+
 ## Serve the models
 
-Follow the [setup guide](guide.md#start-the-demo) to install dependencies and build Rust. On Linux x86-64 the CPU setup supports all three roles.
+Follow the [setup guide](guide.md#start-the-demo) to install dependencies and build Rust. On Linux x86-64 the CPU setup supports all five protocols. Omit `--hierarchical` if you only need the default 2B model for Peer-to-peer, Debate, Recursive and Committee.
 
 ```sh
 python scripts/local_model.py --hierarchical
@@ -129,13 +165,13 @@ export SPOOL_IN_FLIGHT=32
 python -m spool
 ```
 
-`VLLM_BASE_URL` handles any role without an override. For a dedicated peer endpoint set `SPOOL_PEER_URL`. For different models on the two Debate teams set `SPOOL_PRO_URL` and `SPOOL_CON_URL`. When two roles use the same model within a protocol, give them the same endpoint pool. A single gateway serving every model needs only `VLLM_BASE_URL`. In older YAML files without a peer model ID, chat uses `SPOOL_MODEL` or Qwen3.5-2B.
+`VLLM_BASE_URL` handles any role without an override. For a dedicated peer endpoint set `SPOOL_PEER_URL`. For different models on the two Debate teams set `SPOOL_PRO_URL` and `SPOOL_CON_URL`. Recursive accepts `SPOOL_LEAD_URL` and `SPOOL_SPECIALIST_URL`. Committee accepts `SPOOL_MEMBER_URL`, `SPOOL_DELEGATE_URL` and `SPOOL_JUDGE_URL`. When two roles use the same model within a protocol, give them the same endpoint pool. A single gateway serving every model needs only `VLLM_BASE_URL`. In older YAML files without a peer model ID, chat uses `SPOOL_MODEL` or Qwen3.5-2B.
 
 Set a comma-separated list for replicas of the same model. Each agent stays on one replica. The concurrency limit is shared by calls to the same URL. Only use trusted endpoints because they receive the configured `VLLM_API_KEY`, if present. Never commit credentials.
 
 ## Use the chat API
 
-`POST /api/research` takes a question and a live Polymarket contract link. Omit `protocol` and `agents` to use the YAML defaults. In Hierarchical the optional `agents` field counts workers. In Debate it counts both teams together.
+`POST /api/research` takes a question and a live Polymarket contract link. Omit `protocol` and `agents` to use the YAML defaults. In Hierarchical the optional `agents` field counts workers. In Debate it counts both teams together. In Recursive it caps the entire tree. In Committee it counts members across all groups, excluding delegates and the judge.
 
 ```sh
 curl -sS http://127.0.0.1:3000/api/research \

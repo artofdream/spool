@@ -6,7 +6,8 @@ export function drawMesh(canvas) {
   const paint = timestamp => {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h || document.hidden) return;
-    const tree = mode === 'hierarchical', debate = mode === 'debate';
+    const recursive = mode === 'recursive', committee = mode === 'committee';
+    const tree = mode === 'hierarchical' || recursive || committee, debate = mode === 'debate';
     const t = reduced.matches ? 0 : timestamp * .00035;
     const scale = Math.min(devicePixelRatio || 1, 2);
     if (canvas.width !== Math.round(w * scale) || canvas.height !== Math.round(h * scale)) {
@@ -46,6 +47,17 @@ export function drawMesh(canvas) {
         const x = (.265 + .108 * Math.sin(a)) * w, y = (.5 - .365 * Math.cos(a)) * h;
         nodes.push([x,y],[w-x,y]);
       }
+    } else if (committee) {
+      nodes.push([.5*w,.19*h]);
+      for (const x of [.26,.5,.74]) nodes.push([x*w,.47*h]);
+      for (const x of [.26,.5,.74]) {
+        for (const dx of [-.072,0,.072]) nodes.push([(x+dx)*w,.82*h]);
+      }
+    } else if (recursive) {
+      // The two branches can stop at different depths.
+      for (const [x,y] of [[.5,.19],[.33,.41],[.67,.41],[.22,.65],[.44,.65],[.72,.65],[.385,.89],[.495,.89]]) {
+        nodes.push([x*w,y*h]);
+      }
     } else if (tree) {
       nodes.push([.5*w,.14*h]);
       for (const x of [.32,.68]) nodes.push([x*w,.46*h]);
@@ -71,12 +83,23 @@ export function drawMesh(canvas) {
         return;
       }
       if (!i) return;
+      if (committee) {
+        link(b,nodes[Math.floor((i-1)/3)],i);
+        return;
+      }
+      if (recursive) {
+        const parent = nodes[[0,0,0,1,1,2,4,4][i]];
+        if (Math.sin(t*1.6) >= 0) link(parent,b,i);
+        else link(b,parent,i);
+        return;
+      }
       link(nodes[tree ? (i<3 ? 0 : i<7 ? 1 : 2) : i-1],b,i);
       if (!tree && i>2 && i%2) link(nodes[i-3],b,i+1);
     });
     nodes.forEach((node,i) => {
-      const r = debate ? 4.3 : tree ? (i===0?8:i<3?6:4) : (i%3===0?3.8:2.7);
-      const color = tree ? (i<3?'#7036ec':'#2287ef') : (i%(debate?2:3)===0?'#317dff':'#7237f2');
+      const senior = i < (committee ? 4 : 3) || (recursive && i===4);
+      const r = debate ? 4.3 : tree ? (i===0?8:senior?6:4) : (i%3===0?3.8:2.7);
+      const color = tree ? (senior?'#7036ec':'#2287ef') : (i%(debate?2:3)===0?'#317dff':'#7237f2');
       ctx.globalAlpha = tree||debate?1:fade(node[0]/w);
       circle(node,r*2.9,color+'19');
       circle(node,r+1.5,'white');
