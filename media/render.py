@@ -18,9 +18,10 @@ from media.networks import diagram
 from spool.harness import ROOT
 
 MEDIA = ROOT / "media"
-W, H, FPS, SECONDS = 1920, 1080, 24, 24
+W, H, FPS, SECONDS = 1920, 1080, 24, 20
 PROTOCOL_START = 2.18
 PROTOCOL_DURATION = 4
+TABLE_START = 11.56  # Recorded time excludes the protocol menu.
 INK = "#11101e"
 VIOLET = "#6734df"
 CYAN = "#0469c7"
@@ -371,7 +372,7 @@ class Traffic:
         ImageDraw.Draw(self.revision).line((1, 2, 697, 2), fill=LIGHT, width=2)
 
     def draw(self, out, t, endpoints):
-        fade = window(t, 7.33, 11.57, 0.2)
+        fade = window(t, 7.33, TABLE_START, 0.2)
         place(out, self.total, 103, 208 + 19 * (1 - fade), fade)
         for i, row in enumerate(self.items):
             p = ease(t, 7.43 + i * 0.11, 7.72 + i * 0.11)
@@ -397,88 +398,6 @@ class Traffic:
         p = ease(t, 10.21, 10.48)
         place(out, self.revision, 111, 795 + 12 * (1 - p), p * fade)
         place(out, self.caption, 111, 905, fade)
-
-
-class Revisions:
-    def __init__(self, data):
-        n = data["agents"]
-        counts = data["movement_by_final_bin"]
-        groups = [sum(counts[k]) for k in ("raised", "unchanged", "lowered")]
-        if sum(groups) != n or data["control"] or data["calls"] != 5 * n:
-            raise ValueError("Expected one pair of estimates and five calls per agent")
-        self.groups = (ctypes.c_int * 3)(*groups)
-        raised, unchanged, lowered = groups
-        total = raised + lowered
-        self.tag = stamp(f"NVDA   /   {n:,} FINAL ANSWERS")
-        self.change = layer(786, 508)
-        text(
-            self.change,
-            (5, 56),
-            f"{total / n:.2%} of the swarm",
-            44,
-            520,
-            GREY,
-            tracking=-0.7,
-        )
-        text(self.change, (0, 249), f"{total:,}", 181, 605, VIOLET, tracking=-8.1)
-        text(self.change, (4, 338), "agents revised their", 62, 540, tracking=-1.9)
-        text(self.change, (4, 407), "YES probability.", 62, 540, tracking=-1.9)
-        text(
-            self.change,
-            (6, 490),
-            f"Only {data['crossed_50']} crossed the 50% line.",
-            42,
-            520,
-            GREY,
-            tracking=-0.9,
-        )
-        self.mean = layer(742, 194)
-        ImageDraw.Draw(self.mean).line((3, 2, 645, 2), fill=LIGHT, width=3)
-        text(self.mean, (5, 61), "Mean YES estimate", 37, 495, GREY)
-        text(
-            self.mean,
-            (0, 151),
-            f"{data['initial_mean_pct']:.2f}%",
-            72,
-            555,
-            INK,
-            tracking=-2.9,
-        )
-        draw = ImageDraw.Draw(self.mean)
-        draw.line((304, 125, 389, 125), fill=VIOLET, width=6)
-        draw.line(
-            [(369, 106), (390, 125), (369, 144)], fill=VIOLET, width=6, joint="curve"
-        )
-        text(
-            self.mean,
-            (426, 151),
-            f"{data['mean_yes_pct']:.2f}%",
-            72,
-            620,
-            VIOLET,
-            tracking=-2.9,
-        )
-        self.directions = []
-        for count, lab, col in [
-            (raised, "Higher", VIOLET),
-            (unchanged, "Unchanged", GREY),
-            (lowered, "Lower", CYAN),
-        ]:
-            im = layer(368, 158)
-            text(im, (0, 76), f"{count:,}", 73, 615, col, tracking=-3.2)
-            text(im, (5, 138), lab, 42, 510, INK, tracking=-0.8)
-            self.directions.append(im)
-
-    def draw(self, out, t):
-        fade = window(t, 11.57, 15.79, 0.25)
-        place(out, self.tag, 773, 78, fade)
-        place(out, self.change, 106, 208 + 22 * (1 - fade), fade)
-        for i, item in enumerate(self.directions):
-            when = 11.88 + 0.06 * i
-            p = ease(t, when, when + 0.23)
-            place(out, item, 1521 + 20 * (1 - p), 240 + i * 251, p * fade)
-        p = ease(t, 11.98, 12.3)
-        place(out, self.mean, 106, 752 + 19 * (1 - p), p * fade)
 
 
 class Protocols:
@@ -583,12 +502,12 @@ class Comparison:
             self.bars.append(bars)
 
     def draw(self, out, t):
-        fade = ease(t, 15.73, 15.95)
+        fade = ease(t, 0, 0.22)
         place(out, self.tag, 773, 78, fade)
         place(out, self.title, 110, 220 + 27 * (1 - fade), fade)
         place(out, self.head, 110, 411, fade)
         for index, row in enumerate(self.hosts):
-            start = 15.76 + index * 0.055
+            start = 0.03 + index * 0.055
             appear = ease(t, start, start + 0.24)
             y = 510 + 154 * index + 27 * (1 - appear)
             place(out, row, 110, y, fade * appear)
@@ -622,13 +541,6 @@ class Film:
         )
         mesh = ctypes.CDLL(str(lib))
         self.render = mesh.render
-        self.study = mesh.study
-        self.study.restype = None
-        self.study.argtypes = [
-            ctypes.c_void_p,
-            ctypes.c_float,
-            ctypes.POINTER(ctypes.c_int),
-        ]
         self.render.restype = None
         self.render.argtypes = [
             ctypes.c_void_p,
@@ -647,8 +559,9 @@ class Film:
         self.comparison = Comparison(benchmarks)
         self.protocols = Protocols()
         study = json.loads((MEDIA / "nvidia.json").read_text())
-        self.revisions = Revisions(study)
         self.population = study["agents"]
+        if study["control"] or study["calls"] != 5 * self.population:
+            raise ValueError("Expected the five-call earnings run")
         self.stats = metrics(study)
         self.brand = brand(76)
         self.heading, self.card = prompt(study["question"])
@@ -667,11 +580,8 @@ class Film:
         return self.recording(t if elapsed <= 0 else t - PROTOCOL_DURATION)
 
     def recording(self, t):
-        if t < 11.56:
+        if t < TABLE_START:
             self.render(self.rgb, t, self.population, self.endpoints)
-            out = Image.frombytes("RGB", (W, H), self.rgb.raw)
-        elif t < 15.8:
-            self.study(self.rgb, t - 11.56, self.revisions.groups)
             out = Image.frombytes("RGB", (W, H), self.rgb.raw)
         else:
             out = Image.new("RGB", (W, H), "white")
@@ -703,12 +613,10 @@ class Film:
             place(out, title, 103, 323 + 31 * (1 - p), p)
             p = window(t, 3.94, 7.35, 0.23)
             place(out, stats, 111, 671 + 19 * (1 - p), p)
-        if 7.33 <= t < 11.56:
+        if 7.33 <= t < TABLE_START:
             self.traffic.draw(out, t, self.endpoints)
-        if 11.56 <= t < 15.80:
-            self.revisions.draw(out, t)
-        if t >= 15.73:
-            self.comparison.draw(out, t)
+        if t >= TABLE_START:
+            self.comparison.draw(out, t - TABLE_START)
         return out
 
 

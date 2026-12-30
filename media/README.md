@@ -2,7 +2,7 @@
 
 [Watch the film](https://github.com/matt-quant-heads-io/spool/raw/refs/heads/main/media/spool.mp4) · [Poster](preview.jpg) · [Run data](nvidia.json) · [Hardware table](../bench/vast/360s/confirmed.csv)
 
-This 24-second silent film follows a single Polymarket question. [Will NVIDIA (NVDA) Q4 Data Center revenue be above $125B?](https://polymarket.com/event/will-nvidia-nvda-q4-data-center-revenue-be-above/will-nvidia-nvda-q4-data-center-revenue-be-above-125b)
+This 20-second silent film follows a single Polymarket question. [Will NVIDIA (NVDA) Q4 Data Center revenue be above $125B?](https://polymarket.com/event/will-nvidia-nvda-q4-data-center-revenue-be-above/will-nvidia-nvda-q4-data-center-revenue-be-above-125b)
 
 | Time | Scene |
 |---|---|
@@ -11,8 +11,7 @@ This 24-second silent film follows a single Polymarket question. [Will NVIDIA (N
 | 6–8 s | The question enters the mesh and lights up the paths between agents. |
 | 8–11 s | Each point represents one Qwen3-0.6B agent. The timer and cost cover all 109,000 agents on 8 × H200. |
 | 11–16 s | A blue pulse carries a private question. The violet reply returns to Agent 07, whose YES estimate goes from 75% to 70%. The full run logged 327,000 direct messages and 218,001 board posts. |
-| 16–20 s | The points split according to whether agents raised, kept or lowered their estimates. |
-| 20–24 s | Each number in the closing table is the number of agents in one swarm on the listed GPU host and model. |
+| 16–20 s | Each number in the closing table is the number of agents in one swarm on the listed GPU host and model. |
 
 ## What the numbers measure
 
@@ -28,7 +27,7 @@ The 30 December 2026 rerun used eight NVIDIA H200 GPUs with [Qwen3-0.6B](https:/
 
 **Revisions.** Of the 109,000 paired estimates, 12,863 rose, 8,176 fell and 87,961 stayed the same. That gives 21,039 revisions (19.30%). Four went from above 50% to below it and one crossed in the opposite direction. Changes to or from exactly 50% count as revisions but do not switch sides.
 
-The mean YES estimate went from 83.76% to 84.96%. All agents shared a model and a market snapshot. The change alone cannot establish whether the messages caused it or improved accuracy. In [nvidia.json](nvidia.json), the six columns of each `movement_by_final_bin` row correspond to final estimates of 0–50, 51–60, 61–70, 71–80, 81–90 and 91–100 percent. The renderer uses the row totals to size the three particle streams.
+The mean YES estimate went from 83.76% to 84.96%. All agents shared a model and a market snapshot. The change alone cannot establish whether the messages caused it or improved accuracy. In [nvidia.json](nvidia.json), the six columns of each `movement_by_final_bin` row correspond to final estimates of 0–50, 51–60, 61–70, 71–80, 81–90 and 91–100 percent. The data file retains these counts for analysis.
 
 **Machine cost.** The active timer covers router startup through validation of all final answers. The hourly rate includes the entire host and allocated disk. The cost shown is prorated from the measured runtime.
 
@@ -46,7 +45,7 @@ The renderer uses [Geist](../web/geist-LICENSE.txt), a C++17 compiler and FFmpeg
 
 ```sh
 python -m pip install -r media/requirements.txt
-python -m media.render --stills 1 3.5 5.7 7 9 12.5 13.8 14.8 17.5 22
+python -m media.render --stills 1 3.5 5.7 7 9 12.5 13.8 14.8 15.8 18.5
 python -m media.render
 ffmpeg -y -ss 9 -i media/spool.mp4 -frames:v 1 -vf scale=1280:720 -q:v 2 media/preview.jpg
 ```
