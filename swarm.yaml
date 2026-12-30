@@ -1,4 +1,4 @@
-# One policy budget per agent per run, covering both rounds.
+# Dashboard settings. The chat protocols have their own routing and budgets below.
 policy:
   boards: [research]
   max_sends: 2
@@ -29,10 +29,20 @@ agents:
 # The chat accepts a protocol name and a population. Prompts, models and
 # permissions are trusted server settings. Restart Spool after editing.
 chat:
+  # Choose peer_to_peer, hierarchical or debate. Set the switch to false to pin this protocol.
   default_protocol: peer_to_peer
+  allow_protocol_switch: true
   peer_to_peer:
+    # Multiples of eight, from 16 to 10,000.
     agents: 16
+    model: Qwen/Qwen3.5-2B
+    system_prompt: >-
+      You are a research agent. Forecast YES for the exact Polymarket contract below.
+    direct_messages: true
+    read_boards: true
+    post_boards: true
   hierarchical:
+    # Total workers, divided among the managers.
     managers: 2
     workers: 8
     # Read team research in addition to the management board.
@@ -59,6 +69,28 @@ chat:
         system_prompt: >-
           Investigate the assigned claim using the supplied market data.
           Give an independent estimate with one specific supporting observation.
+        direct_messages: true
+        read_boards: true
+        post_boards: true
+  debate:
+    # Split evenly between the YES and NO teams. Each round includes a
+    # challenge and a rebuttal. Each agent then makes one independent forecast.
+    agents: 8
+    rounds: 1
+    roles:
+      pro:
+        model: Qwen/Qwen3.5-2B
+        system_prompt: >-
+          Make the strongest evidence-based case for YES. Challenge the NO
+          argument and acknowledge any weakness in your own evidence.
+        direct_messages: true
+        read_boards: true
+        post_boards: true
+      con:
+        model: Qwen/Qwen3.5-2B
+        system_prompt: >-
+          Make the strongest evidence-based case for NO. Challenge the YES
+          argument and acknowledge any weakness in your own evidence.
         direct_messages: true
         read_boards: true
         post_boards: true

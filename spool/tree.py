@@ -2,87 +2,7 @@
 
 from dataclasses import dataclass
 
-from .harness import Harness
-
-
-@dataclass(frozen=True)
-class Role:
-    model: str
-    system_prompt: str
-    direct_messages: bool
-    read_boards: bool
-    post_boards: bool
-
-    def __post_init__(self):
-        for value in (self.model, self.system_prompt):
-            if not isinstance(value, str) or not value.strip():
-                raise ValueError("Each role needs a model and a system prompt.")
-        for flag in (self.direct_messages, self.read_boards, self.post_boards):
-            if type(flag) is not bool:
-                raise ValueError("Communication switches must be booleans.")
-
-
-@dataclass(frozen=True)
-class Channel:
-    """One direction of a parent-child link. Both endpoints must opt in."""
-
-    direct: bool
-    board: str | None
-
-    @classmethod
-    def between(cls, sender: Role, recipient: Role, board: str):
-        direct = sender.direct_messages and recipient.direct_messages
-        public = sender.post_boards and recipient.read_boards
-        if not (direct or public):
-            raise ValueError(
-                f"No delivery path on {board}. Enable DMs or board posting and reading."
-            )
-        return cls(direct, board if public else None)
-
-    def allow(self, access, sender, recipients):
-        if self.direct:
-            access[sender]["direct"].extend(recipients)
-        if self.board:
-            access[sender]["post"].add(self.board)
-            for target in recipients:
-                access[target]["read"].add(self.board)
-
-    async def send(self, agent: Harness, recipients, kind, text):
-        if self.direct:
-            for recipient in recipients:
-                await agent.call(
-                    "send_message",
-                    recipient_ids=[recipient],
-                    message_type=kind,
-                    message=text,
-                )
-        if self.board:
-            await agent.call(
-                "send_message", board=self.board, message_type=kind, message=text
-            )
-
-    async def receive(self, agent: Harness, senders, kind):
-        """Only consume delivered messages. Reconcile dual delivery exactly once."""
-        streams = []
-        if self.direct:
-            streams.append(await agent.call("read_inbox"))
-        if self.board:
-            streams.append(await agent.call("read_message_boards", board=self.board))
-        expected = set(senders)
-        result = None
-        for stream in streams:
-            items = [
-                m
-                for m in stream
-                if m["message_type"] == kind and m["sender"] in expected
-            ]
-            received = {m["sender"]: m["message"] for m in items}
-            if len(items) != len(expected) or received.keys() != expected:
-                raise ValueError(f"Incomplete or duplicate {kind} delivery")
-            if result is not None and received != result:
-                raise ValueError("Inconsistent direct and board deliveries")
-            result = received
-        return result
+from .roles import Channel, Role, delivery_policy, permissions
 
 
 @dataclass(frozen=True)
@@ -156,12 +76,8 @@ class Tree:
         ]
 
     def policy(self):
-        def rights(model):
-            return {"model": model, "direct": [], "post": set(), "read": set()}
-
-        access = {key: rights(role.model) for key, role in self.roles.items()}
-        # A private user request is a host operation, independent of inter-agent DMs.
-        access["user"] = rights(None)
+        access = permissions(self.roles)
+        # A private user request is independent of inter-agent DMs.
         access["user"]["direct"].append("orchestrator")
         for channel, _ in self.inspections:
             access["orchestrator"]["read"].add(channel.board)
@@ -176,17 +92,5 @@ class Tree:
             team.down.allow(access, team.parent, team.members)
             for member in team.members:
                 team.up.allow(access, member, [team.parent])
-        boards = set()
-        for rules in access.values():
-            boards.update(rules["post"])
-            for field in ("post", "read"):
-                rules[field] = sorted(rules[field])
         # Inboxes hold one assignment plus all reports. Boards also hold one brief.
-        return {
-            "boards": sorted(boards),
-            "max_read": widest + 1,
-            "max_sends": widest + 3,
-            "max_chars": 2000,
-            "max_recipients": 1,
-            "access": access,
-        }
+        return delivery_policy(access, max_read=widest + 1, max_sends=widest + 3)

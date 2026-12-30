@@ -2,19 +2,21 @@
 
 [Watch the film](https://github.com/matt-quant-heads-io/spool/raw/refs/heads/main/media/spool.mp4) · [Poster](preview.jpg) · [Run data](nvidia.json) · [Hardware table](../bench/vast/360s/confirmed.csv)
 
-This 20-second silent film follows a single Polymarket question. [Will NVIDIA (NVDA) Q4 Data Center revenue be above $125B?](https://polymarket.com/event/will-nvidia-nvda-q4-data-center-revenue-be-above/will-nvidia-nvda-q4-data-center-revenue-be-above-125b)
+This 24-second silent film follows a single Polymarket question. [Will NVIDIA (NVDA) Q4 Data Center revenue be above $125B?](https://polymarket.com/event/will-nvidia-nvda-q4-data-center-revenue-be-above/will-nvidia-nvda-q4-data-center-revenue-be-above-125b)
 
 | Time | Scene |
 |---|---|
-| 0–4 s | The NVIDIA question enters the mesh and lights up the first paths between agents. |
-| 4–7 s | The mesh shows one point per Qwen3-0.6B agent. The timer and cost cover all 109,000 agents. |
-| 7–12 s | A blue pulse carries a private question. The violet reply returns to Agent 07, whose YES estimate goes from 95% to 70%. The full run logged 327,000 direct messages and 218,001 board posts. |
-| 12–16 s | The points split according to whether agents raised, kept or lowered their estimates. |
-| 16–20 s | The film holds on the separate benchmark for three GPU configurations and three model sizes. |
+| 0–2 s | A user asks the NVIDIA earnings question. |
+| 2–6 s | Animated diagrams show Peer-to-peer, Hierarchical and Debate. The user selects Peer-to-peer. |
+| 6–8 s | The question enters the mesh and lights up the paths between agents. |
+| 8–11 s | Each point represents one Qwen3-0.6B agent. The timer and cost cover all 109,000 agents. |
+| 11–16 s | A blue pulse carries a private question. The violet reply returns to Agent 07, whose YES estimate goes from 95% to 70%. The full run logged 327,000 direct messages and 218,001 board posts. |
+| 16–20 s | The points split according to whether agents raised, kept or lowered their estimates. |
+| 20–24 s | Each number in the closing table is the number of agents in one swarm on the listed GPU host and model. |
 
 ## What the numbers measure
 
-**The earnings run.** The [research harness](../spool/research.py) used a shared Polymarket snapshot from 29 December 2026 at 23:12:22 UTC. The YES bid was 47¢ and the ask was 53¢. The contract requires Q4 FY2027 Data Center revenue strictly above $125 billion. The agents could consult market prices, depth, history and settlement terms. They had no web search.
+**The earnings run.** The recorded swarm used the [Peer-to-peer protocol](../docs/protocols.md#peer-to-peer). The [research harness](../spool/research.py) used a shared Polymarket snapshot from 29 December 2026 at 23:12:22 UTC. The YES bid was 47¢ and the ask was 53¢. The contract requires Q4 FY2027 Data Center revenue strictly above $125 billion. The agents could consult market prices, depth, history and settlement terms. They had no web search.
 
 The host ran eight RTX PRO 6000 Blackwell Workstation Edition GPUs with [Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B/tree/c1899de289a04d12100db370d81485cdf75e47ca) in BF16 on vLLM 0.22.1. The experiment called `discuss` directly with 109,000 agents, 512 slots per replica, 4,096 tokens of context and seed 102729. The chat protocol used five model calls per agent, with `control_run=False` to omit a separate solo comparison. See the [research guide](../docs/research.md) for smaller runs.
 
@@ -42,12 +44,12 @@ The renderer uses [Geist](../web/geist-LICENSE.txt), a C++17 compiler and FFmpeg
 
 ```sh
 python -m pip install -r media/requirements.txt
-python -m media.render --stills 1 3.5 5 8.5 9.8 10.8 13.5 18
+python -m media.render --stills 1 3.5 5.7 7 9 12.5 13.8 14.8 17.5 22
 python -m media.render
-ffmpeg -y -ss 5 -i media/spool.mp4 -frames:v 1 -vf scale=1280:720 -q:v 2 media/preview.jpg
+ffmpeg -y -ss 9 -i media/spool.mp4 -frames:v 1 -vf scale=1280:720 -q:v 2 media/preview.jpg
 ```
 
-[mesh.cpp](mesh.cpp) projects and shades the particles. [render.py](render.py) lays out each scene and streams the frames to FFmpeg. [aggregate.py](aggregate.py) computes anonymous counts from an existing local research run or its compact audit export. Keep the source logs private and supply the hourly rate for the entire host.
+[networks.py](networks.py) animates the three protocol diagrams. [mesh.cpp](mesh.cpp) projects and shades the particles. [render.py](render.py) lays out each scene and streams the frames to FFmpeg. [aggregate.py](aggregate.py) computes anonymous counts from an existing local research run or its compact audit export. Keep the source logs private and supply the hourly rate for the entire host.
 
 ```sh
 python -m media.aggregate runs/nvidia-study --hourly-usd 13.433333333333332

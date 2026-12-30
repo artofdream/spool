@@ -2,10 +2,11 @@
 export function drawMesh(canvas) {
   const ctx = canvas.getContext('2d');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  let tree = false, previous = 0;
+  let mode = 'peer_to_peer', previous = 0;
   const paint = timestamp => {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h || document.hidden) return;
+    const tree = mode === 'hierarchical', debate = mode === 'debate';
     const t = reduced.matches ? 0 : timestamp * .00035;
     const scale = Math.min(devicePixelRatio || 1, 2);
     if (canvas.width !== Math.round(w * scale) || canvas.height !== Math.round(h * scale)) {
@@ -27,19 +28,25 @@ export function drawMesh(canvas) {
     const fade = x => Math.pow(Math.sin(x*Math.PI),1.8);
     for (let row=0;row<layers;row++) {
       const v = row/(layers-1)-.5;
-      const color = v<-.18 ? '#207afa' : v>.25 ? '#a151ff' : '#6725dc';
+      const color = debate ? (v<0 ? '#207afa' : '#793df1') : v<-.18 ? '#207afa' : v>.25 ? '#a151ff' : '#6725dc';
       ctx.beginPath();
       for (let i=0;i<=cols;i++) {
         const u = (i+.2*Math.sin(row*.65))/cols;
         const [x,y] = point(u,v);
-        ctx.globalAlpha = Math.max(0,fade(Math.max(0,Math.min(1,u))))*(tree?.20:.58);
+        ctx.globalAlpha = Math.max(0,fade(Math.max(0,Math.min(1,u))))*(tree || debate ? .20 : .58);
         ctx.fillStyle = color;
         const r = (1.05+.85*Math.pow(Math.cos(v*6+u*9+t),4))*(w<480?.77:1);
         ctx.fillRect(x-r/2,y-r/2,r,r);
       }
     }
     const nodes = [];
-    if (tree) {
+    if (debate) {
+      for (let i=0;i<7;i++) {
+        const a = i / 6 * Math.PI;
+        const x = (.265 + .108 * Math.sin(a)) * w, y = (.5 - .365 * Math.cos(a)) * h;
+        nodes.push([x,y],[w-x,y]);
+      }
+    } else if (tree) {
       nodes.push([.5*w,.14*h]);
       for (const x of [.32,.68]) nodes.push([x*w,.46*h]);
       for (const x of [.185,.275,.365,.455,.545,.635,.725,.815]) nodes.push([x*w,.81*h]);
@@ -48,23 +55,29 @@ export function drawMesh(canvas) {
     }
     ctx.lineWidth=tree?1.5:1;
     function link(a,b,i) {
-      const color = i%3===0 ? '#238aff' : '#7137ef';
+      const color = (debate ? i%2===0 : i%3===0) ? '#238aff' : '#7137ef';
       ctx.globalAlpha = tree ? .57 : .26;
       ctx.strokeStyle = color;
       ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke();
       const k = (t*1.6+i*.39)%1;
       ctx.globalAlpha = .95;
-      circle([a[0]+k*(b[0]-a[0]),a[1]+k*(b[1]-a[1])], tree?2.45:1.6,color);
+      circle([a[0]+k*(b[0]-a[0]),a[1]+k*(b[1]-a[1])], tree||debate?2.45:1.6,color);
     }
     nodes.forEach((b,i)=>{
+      if (debate) {
+        if (i%2) return;
+        if (i%4) link(nodes[i+1],b,i+1);
+        else link(b,nodes[i+1],i);
+        return;
+      }
       if (!i) return;
       link(nodes[tree ? (i<3 ? 0 : i<7 ? 1 : 2) : i-1],b,i);
       if (!tree && i>2 && i%2) link(nodes[i-3],b,i+1);
     });
     nodes.forEach((node,i) => {
-      const r = tree ? (i===0?8:i<3?6:4) : (i%3===0?3.8:2.7);
-      const color = tree ? (i<3?'#7036ec':'#2287ef') : (i%3===0?'#317dff':'#7237f2');
-      ctx.globalAlpha = tree?1:fade(node[0]/w);
+      const r = debate ? 4.3 : tree ? (i===0?8:i<3?6:4) : (i%3===0?3.8:2.7);
+      const color = tree ? (i<3?'#7036ec':'#2287ef') : (i%(debate?2:3)===0?'#317dff':'#7237f2');
+      ctx.globalAlpha = tree||debate?1:fade(node[0]/w);
       circle(node,r*2.9,color+'19');
       circle(node,r+1.5,'white');
       circle(node,r,color);
@@ -78,5 +91,5 @@ export function drawMesh(canvas) {
   new ResizeObserver(()=>paint(performance.now())).observe(canvas);
   reduced.addEventListener('change',()=>{if (!reduced.matches) requestAnimationFrame(tick);});
   requestAnimationFrame(tick);
-  return enabled => {tree = enabled; paint(performance.now());};
+  return protocol => {mode = protocol; paint(performance.now());};
 }

@@ -24,6 +24,8 @@ struct Access {
     read: HashSet<String>,
     post: HashSet<String>,
     model: Option<String>,
+    // The host can fan a request out to many inboxes without raising agent budgets.
+    max_sends: Option<usize>,
 }
 
 #[derive(Deserialize)]
@@ -109,7 +111,10 @@ impl<W: Write> Bus<W> {
     pub fn send(&mut self, sender: &str, body: Send) -> Result<&Message, String> {
         let from = self.index(sender)?;
         let access = self.policy.access.as_ref().map(|rules| &rules[sender]);
-        if self.sent[from] >= self.policy.max_sends {
+        let budget = access
+            .and_then(|a| a.max_sends)
+            .unwrap_or(self.policy.max_sends);
+        if self.sent[from] >= budget {
             return Err("send budget exceeded".into());
         }
         if body.message.trim().is_empty() || body.message.chars().count() > self.policy.max_chars {
@@ -242,6 +247,7 @@ mod tests {
             read: HashSet::new(),
             post: HashSet::new(),
             model: Some("small".into()),
+            max_sends: None,
         };
         policy.access = Some(HashMap::from([("a".into(), rule()), ("b".into(), rule())]));
         assert!(Bus::new(ids.clone(), policy, Vec::new()).is_err());
@@ -256,6 +262,31 @@ mod tests {
         assert!(bus.inference_index("a", None).is_err());
         assert!(bus.inference_index("a", Some("small")).is_ok());
         assert!(bus.send("a", private(&["b"])).is_ok());
+    }
+
+    #[test]
+    fn per_sender_budget_does_not_raise_other_agents_limits() {
+        let ids = vec!["user".to_string(), "peer".to_string()];
+        let mut policy = fixture().policy;
+        let allow = |recipient: &str, max_sends| Access {
+            direct: HashSet::from([recipient.to_string()]),
+            read: HashSet::new(),
+            post: HashSet::new(),
+            model: None,
+            max_sends,
+        };
+        policy.access = Some(HashMap::from([
+            ("user".into(), allow("peer", Some(3))),
+            ("peer".into(), allow("user", None)),
+        ]));
+        let mut bus = Bus::new(ids, policy, Vec::new()).unwrap();
+        for _ in 0..2 {
+            bus.send("user", private(&["peer"])).unwrap();
+            bus.send("peer", private(&["user"])).unwrap();
+        }
+        bus.send("user", private(&["peer"])).unwrap();
+        assert!(bus.send("user", private(&["peer"])).is_err());
+        assert!(bus.send("peer", private(&["user"])).is_err());
     }
 
     #[test]

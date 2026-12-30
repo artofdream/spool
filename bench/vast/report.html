@@ -136,13 +136,13 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 <h1>How many agents complete a cycle?</h1>
 <p class="lead"><b>109,925 agents</b> completed a cycle on 8 × H200 with Qwen3-0.6B. Each agent makes an initial forecast, exchanges messages and submits a final forecast. Each count below passed three timed runs.</p>
 <div class="panel">
-<div class="split"><h2 id="metric">Agents per cycle</h2><div class="choices" role="group" aria-label="Compare results by metric"><button aria-pressed="true">Agents</button><button aria-pressed="false">Calls / sec</button><button aria-pressed="false">Cost / 1k</button></div></div>
+<div class="split"><h2 id="metric">Agents per swarm</h2><div class="choices" role="group" aria-label="Compare results by metric"><button aria-pressed="true">Agents</button><button aria-pressed="false">Calls / sec</button><button aria-pressed="false">Cost / 1k</button></div></div>
 <div id="legend" class="legend"></div>
 <div id="chart" aria-live="polite"></div>
 <p class="small hint" id="note"></p>
 </div>
 <div class="split"><h2>Verified trials</h2><small>All times in seconds</small></div>
-<div class="wrap"><table><thead><tr><th>Host</th><th>Model</th><th>Agents</th><th>Slots / GPU</th><th>Run 1</th><th>Run 2</th><th>Run 3</th><th>Median</th><th>Calls / sec</th></tr></thead>
+<div class="wrap"><table><thead><tr><th>Host</th><th>Model</th><th>Agents per swarm</th><th>Slots / GPU</th><th>Run 1</th><th>Run 2</th><th>Run 3</th><th>Median</th><th>Calls / sec</th></tr></thead>
 <tbody id="trials"></tbody></table></div>
 <details open><summary>Workload and limits</summary>
 <p>Each agent reads the same saved NVIDIA contract on Polymarket through three market tools. It posts its forecast to a board, sends its observation to two neighbors, then reads both private messages and up to eight board posts. All agents must finish both forecasts, both sends and both reads. We measure throughput only. Forecast accuracy would require resolved contracts.</p>
@@ -159,7 +159,7 @@ const el=id=>document.getElementById(id);
 const fmt=n=>n.toLocaleString('en-US',{maximumFractionDigits:2});
 const buttons=[...document.querySelectorAll('button')];
 const metrics=[
-['Agents per cycle','Three complete runs at this population. Each request cap applies to one GPU. Higher is better.',r=>r.agents,fmt],
+['Agents per swarm','Each value counts the agents in one swarm. All agents finished three consecutive runs. Each request cap applies to one GPU.',r=>r.agents,fmt],
 ['Model calls per second','Median completed model calls per second across the entire cycle, including message exchange. Higher is better.',r=>r.median_model_calls_per_s,fmt],
 ['Rental cost per 1,000 agents','Estimated GPU and disk cost for one cycle at ten cycles per hour. Excludes setup and transfers. Lower is better.',r=>r.rate*1000/(10*r.agents),v=>'$'+v.toFixed(4)]];
 el('legend').innerHTML=models.map((m,i)=>'<span style="--c:'+colors[i]+'"><i></i>Qwen'+(i?'3.5':'3')+' · '+m+'</span>').join('');

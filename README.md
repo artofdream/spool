@@ -4,7 +4,7 @@
   <img src="docs/spool.svg" width="253" alt="Spool">
 </p>
 <p align="center">
-  <a href="https://github.com/matt-quant-heads-io/spool/raw/refs/heads/main/media/spool.mp4"><img src="docs/badges/film.svg" height="28" alt="Watch the 20-second film"></a>
+  <a href="https://github.com/matt-quant-heads-io/spool/raw/refs/heads/main/media/spool.mp4"><img src="docs/badges/film.svg" height="28" alt="Watch the 24-second film"></a>
   <a href="docs/guide.md"><img src="docs/badges/guide.svg" height="28" alt="Setup guide"></a>
   <a href="bench/vast/README.md"><img src="docs/badges/results.svg" height="28" alt="GPU benchmark results"></a>
   <a href="CONTRIBUTING.md"><img src="docs/badges/prs.svg" height="28" alt="Pull requests welcome"></a>
@@ -13,41 +13,7 @@
 
 **Spool** gives agents private inboxes, shared message boards and a gateway to vLLM. Python runs the agents and their tools. One Rust process checks recipients, enforces send budgets, records deliveries and limits in-flight inference requests.
 
-On a single 8 × H200 host, **50,167 Qwen3.5-9B agents** and **109,925 Qwen3-0.6B agents** each finished a full cycle in separate runs. Every agent made a forecast, exchanged messages with peers and reassessed its forecast. [See the measured timings](#how-many-agents-finished).
-
-## File structure
-
-```text
-spool/
-├── src/                   Rust router and inference gateway
-│   ├── main.rs            JSON-lines transport, replica assignment and backpressure
-│   └── protocol.rs        Inboxes, boards, delivery checks and append-only log
-├── spool/                 Python host
-│   ├── harness.py         Harness, PolymarketHarness, @tool and swarm()
-│   ├── bridge.py          Shared MCP server for local clients
-│   ├── data.py            Read-only market data and offline replay
-│   ├── chat.py            Swarm chat, live progress and history
-│   ├── protocols.py       Run interface and peer-to-peer coordination
-│   ├── hierarchical.py    Delegation, team reports and the final decision
-│   ├── tree.py            Role permissions and management links
-│   ├── models.py          Local inference and model endpoints
-│   ├── research.py        Tool selection, peer questions and final answers
-│   ├── board.py           Validated distributions and post search
-│   ├── renderer.py        Optional OpenRouter reader
-│   ├── forecast.py        Two rounds of forecasting with a message exchange
-│   ├── benchmark.py       Workload runner and population search
-│   └── __main__.py        Dashboard server
-├── examples/              NVIDIA earnings harness and recorded market
-├── web/                   Dashboard, price chart and agent network
-├── bench/                 Market fixture, measured GPU trials and comparison chart
-├── scripts/               Model setup, MCP launcher and benchmark utilities
-├── media/                 Launch film and reproducible 3D renderer
-├── docs/                  Setup, integrations and measurement guide
-├── tests/                 Python, transport and end-to-end tests
-└── swarm.yaml             Roles, models, prompts and communication permissions
-```
-
-## Run your first swarm
+## Getting Started
 
 Use Linux, Python 3.12+, stable Rust with the 2024 edition and a C compiler. This example needs **no GPU, model download or API key**.
 
@@ -71,27 +37,58 @@ iris-208 → nova-317  If NVIDIA reports exactly $125B, is that YES?
 nova-317 → iris-208  No. Data Center revenue must exceed $125B.
 ```
 
-## Chat with a swarm
+## Supported protocols
 
-Choose a Polymarket stock contract, type a question and pick a protocol. Spool takes one live snapshot of the contract, YES quotes, order book and price history. Agents can read supplied notes. They cannot browse or place orders.
-
-![Spool chat with a protocol switch and a Polymarket question](docs/chat.png)
+A protocol determines who receives your question, how agents exchange evidence and whose answers count. These are the defaults in [swarm.yaml](swarm.yaml).
 
 | Protocol | Who receives the question? | What comes back? |
 | --- | --- | --- |
-| **Peer-to-peer** | All peers read one broadcast. They research in groups of eight and contact peers on other boards. | A verified distribution of individual final answers. |
-| **Hierarchical** | A 9B orchestrator gets a private message. It delegates to 2B managers, who supervise 0.6B workers. | One decision from the orchestrator, alongside the distribution of worker estimates. |
+| [**Peer-to-peer**](docs/protocols.md#peer-to-peer) | All 16 peers read the broadcast. They research in groups of eight and contact peers on other boards. | A verified distribution of individual final answers. |
+| [**Hierarchical**](docs/protocols.md#hierarchical) | A 9B orchestrator gets a private message. It delegates to two 2B managers, who supervise eight 0.6B workers in total. | One decision from the orchestrator, alongside the distribution of worker estimates. |
+| [**Debate**](docs/protocols.md#debate) | Two teams of four agents use the 2B model to argue opposite sides. Each YES agent challenges one NO agent and answers that agent's challenge. | Independent final forecasts, each team's mean probability of YES and a searchable debate transcript for public posts. |
 
-On Linux x86-64, run these commands after the setup above to try both modes on CPU. The first command downloads about 7.4 GB of quantized models. Omit `--hierarchical` for the smaller peer-only setup.
+## Chat with a swarm
+
+Run these commands after the setup above to try all three protocols on a Linux x86-64 CPU. The first command downloads about 7.4 GB of quantized models. Omit `--hierarchical` for the smaller 2B installation, which supports Peer-to-peer and Debate.
 
 ```sh
 python scripts/local_model.py --hierarchical
 python -m spool
 ```
 
-Open [Chat](http://127.0.0.1:3000), choose **Forecast this market** and send the question. **History** reopens completed chats. The [dashboard](http://127.0.0.1:3000/dashboard) still runs the original two-round forecast with a live chart and individual inboxes.
+Open [Chat](http://127.0.0.1:3000), select a protocol, choose a stock contract and send a question. Spool shares one live Polymarket snapshot across the swarm. Agents can read your notes. They cannot browse or place orders. **History** reopens completed chats. The [dashboard](http://127.0.0.1:3000/dashboard) still runs the original two-round forecast with a live chart and individual inboxes.
 
-Change models, prompts, team sizes and communication switches in [swarm.yaml](swarm.yaml). The [protocol guide](docs/protocols.md) covers multi-model vLLM, delivery rules and implementing a new protocol. See the [research guide](docs/research.md) for solo comparisons and optional OpenRouter summaries, and the [roadmap](docs/roadmap.md) for Debate, Recursive and Committee.
+![Spool chat with Peer-to-peer, Hierarchical and Debate modes and an NVIDIA earnings question](docs/chat.png)
+
+To start in **Debate**, change `chat.default_protocol` in [swarm.yaml](swarm.yaml) to `debate` and restart Spool. The other choices are `peer_to_peer` and `hierarchical`. Set `chat.allow_protocol_switch` to `false` to pin the selection in both chat and the API.
+
+Each protocol has its own population, models, prompts and communication settings. See the [protocol guide](docs/protocols.md) for YAML examples and multi-model vLLM, the [research guide](docs/research.md) for solo comparisons and optional OpenRouter summaries, and the [roadmap](docs/roadmap.md) for Recursive and Committee.
+
+## One question for 109,000 agents
+
+[![Spool launch film showing 109,000 agents on an NVIDIA earnings question](media/preview.jpg)](https://github.com/matt-quant-heads-io/spool/raw/refs/heads/main/media/spool.mp4)
+
+[Watch the 24-second film](https://github.com/matt-quant-heads-io/spool/raw/refs/heads/main/media/spool.mp4) · [Rebuild the animation](media/README.md)
+
+The film shows the three protocols, then follows a **Peer-to-peer** swarm. In the [NVIDIA earnings run](media/README.md#what-the-numbers-measure), **109,000 Qwen3-0.6B agents** exchanged 327,000 direct messages and posted 109,000 final answers. Of those agents, **20,570 revised their YES probability**. Two crossed the 50% line. The mean estimate moved from 83.78% to 84.87%.
+
+This run used five model calls per agent on eight RTX PRO 6000 WS GPUs. Active machine time was **6 min 21.5 s**, or **$1.42** prorated, excluding setup, idle time and transfers. The film closes with the separate two-call benchmark below.
+
+## How many agents can run in one swarm?
+
+**Each cell counts the agents in one swarm.** Read across the 8 × H200 row to see how model size changes the count. The same host ran **109,925 agents** with the 0.6B model and **50,167 agents** with the 9B model in separate trials.
+
+Each swarm completed three consecutive cycles within 360 seconds per cycle. These counts are measured lower bounds for the two-call benchmark. Chat protocols take different numbers of model calls and may support different swarm sizes.
+
+| GPU host | Qwen3-0.6B | Qwen3.5-2B | Qwen3.5-9B |
+|---|---:|---:|---:|
+| RTX PRO 6000 WS | 38,003 agents | 13,227 agents | 4,008 agents |
+| H100 SXM | 19,496 agents | 12,144 agents | 5,975 agents |
+| 8 × H200 | **109,925 agents** | **57,039 agents** | **50,167 agents** |
+
+Each agent made two bounded model calls, posted to a board, sent one private message to two neighbors, and read both channels. The Python host scheduled the tools. All machines replayed the same [NVIDIA stock-price market](bench/market.json) with one BF16 vLLM replica per GPU.
+
+[Timing and methodology](bench/vast/README.md) · [Download the CSV](bench/vast/360s/confirmed.csv) · [Reproduce the sweep](docs/guide.md#shorter-gpu-benchmark)
 
 ## Extend a harness
 
@@ -185,29 +182,39 @@ openclaw mcp probe spool
 
 Try asking Pi to send its YES midpoint privately to `hermes`, then ask Hermes to read its Spool inbox. The bridge uses the recorded earnings market by default. Use `--live` for fresh quotes while the contract is open. These clients supply their own model loops. See [client checks, permissions and custom tools](docs/clients.md).
 
-## How many agents finished?
+## File structure
 
-Each cell is a population that completed **three consecutive cycles within 360 seconds each**. These are demonstrated lower bounds. The test measured throughput and successful delivery. Forecast accuracy was outside its scope.
-
-| GPU host | Qwen3-0.6B | Qwen3.5-2B | Qwen3.5-9B |
-|---|---:|---:|---:|
-| RTX PRO 6000 WS | 38,003 | 13,227 | 4,008 |
-| H100 SXM | 19,496 | 12,144 | 5,975 |
-| 8 × H200 | **109,925** | **57,039** | **50,167** |
-
-Each agent made two bounded model calls, posted to a board, sent one private message to two neighbors, and read both channels. The Python host scheduled the tools. All machines replayed the same [NVIDIA stock-price market](bench/market.json) with one BF16 vLLM replica per GPU.
-
-[Timing and methodology](bench/vast/README.md) · [Download the CSV](bench/vast/360s/confirmed.csv) · [Reproduce the sweep](docs/guide.md#shorter-gpu-benchmark)
-
-## One question for 109,000 agents
-
-[![Spool launch film showing 109,000 agents on an NVIDIA earnings question](media/preview.jpg)](https://github.com/matt-quant-heads-io/spool/raw/refs/heads/main/media/spool.mp4)
-
-[Watch the 20-second film](https://github.com/matt-quant-heads-io/spool/raw/refs/heads/main/media/spool.mp4) · [Rebuild the animation](media/README.md)
-
-In the [NVIDIA earnings run](media/README.md#what-the-numbers-measure), **109,000 Qwen3-0.6B agents** exchanged 327,000 direct messages and posted 109,000 final answers. Of those agents, **20,570 revised their YES probability**. Two crossed the 50% line. The mean estimate moved from 83.78% to 84.87%.
-
-This run used five model calls per agent on eight RTX PRO 6000 WS GPUs. Active machine time was **6 min 21.5 s**, or **$1.42** prorated, excluding setup, idle time and transfers. The film closes with the separate two-call benchmark above.
+```text
+spool/
+├── src/                   Rust router and inference gateway
+│   ├── main.rs            JSON-lines transport, replica assignment and backpressure
+│   └── protocol.rs        Inboxes, boards, delivery checks and append-only log
+├── spool/                 Python host
+│   ├── harness.py         Harness, PolymarketHarness, @tool and swarm()
+│   ├── bridge.py          Shared MCP server for local clients
+│   ├── data.py            Read-only market data and offline replay
+│   ├── chat.py            Swarm chat, live progress and history
+│   ├── protocols.py       Run interface and peer-to-peer coordination
+│   ├── roles.py           Role settings and delivery permissions
+│   ├── hierarchical.py    Delegation, team reports and the final decision
+│   ├── debate.py          Opposing teams, challenges and rebuttals
+│   ├── tree.py            Management teams and reporting lines
+│   ├── models.py          Local inference and model endpoints
+│   ├── research.py        Tool selection, peer questions and final answers
+│   ├── board.py           Validated distributions and post search
+│   ├── renderer.py        Optional OpenRouter reader
+│   ├── forecast.py        Two rounds of forecasting with a message exchange
+│   ├── benchmark.py       Workload runner and population search
+│   └── __main__.py        Dashboard server
+├── examples/              NVIDIA earnings harness and recorded market
+├── web/                   Dashboard, price chart and agent network
+├── bench/                 Market fixture, measured GPU trials and comparison chart
+├── scripts/               Model setup, MCP launcher and benchmark utilities
+├── media/                 Launch film and reproducible 3D renderer
+├── docs/                  Setup, integrations and measurement guide
+├── tests/                 Python, transport and end-to-end tests
+└── swarm.yaml             Roles, models, prompts and communication permissions
+```
 
 ## Contributing
 

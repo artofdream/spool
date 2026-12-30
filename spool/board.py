@@ -19,10 +19,19 @@ def distribution(scores):
 
 
 class Board:
-    def __init__(self, path, agent_ids, *, private_final=False):
+    def __init__(
+        self,
+        path,
+        agent_ids,
+        *,
+        private_final=False,
+        private_senders=(),
+        public_types=("research",),
+    ):
         expected = set(agent_ids)
         self.posts = []
-        answers = {}
+        self.public_types = public_types
+        self.answers = answers = {}
         self.decision = None
         types = Counter()
         with path.open() as stream:
@@ -32,9 +41,10 @@ class Board:
                 if kind == "final_answer":
                     sender = row["sender"]
                     answer = json.loads(row["message"])
+                    private = private_final or sender in private_senders
                     if (
-                        row["board"] != (None if private_final else "answers")
-                        or row["recipient_ids"] != (["user"] if private_final else [])
+                        row["board"] != (None if private else "answers")
+                        or row["recipient_ids"] != (["user"] if private else [])
                         or sender not in expected
                         or sender in answers
                         or not isinstance(answer, dict)
@@ -47,9 +57,11 @@ class Board:
                     answers[sender] = answer["p"]
                     if len(expected) == 1:
                         self.decision = answer
-                    if private_final:
+                    if private:
                         continue
-                elif not row["board"] or row["recipient_ids"] or kind != "research":
+                elif (
+                    not row["board"] or row["recipient_ids"] or kind not in public_types
+                ):
                     # The user's instructions and all private messages stay out of search.
                     continue
                 types[kind] += 1
@@ -66,7 +78,7 @@ class Board:
         if (
             not isinstance(query, str)
             or len(query) > 120
-            or message_type not in ("", "research", "final_answer")
+            or message_type not in ("", "final_answer", *self.public_types)
             or type(offset) is not int
             or offset < 0
             or type(limit) is not int

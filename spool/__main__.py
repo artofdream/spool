@@ -39,9 +39,9 @@ async def errors(request, handler):
 
 
 class Demo:
-    def __init__(self):
+    def __init__(self, config: Path = ROOT / "swarm.yaml"):
         self.directory = Path(os.environ.get("SPOOL_RUNS", ROOT / "runs"))
-        self.settings = yaml.safe_load((ROOT / "swarm.yaml").read_text())
+        self.settings = yaml.safe_load(config.read_text())
         if not 3 <= len(self.settings["agents"]) <= 12:
             raise ValueError("This demo's exchange requires 3 to 12 agents")
         self.model = os.getenv("SPOOL_MODEL", "Qwen/Qwen3.5-2B")
@@ -224,5 +224,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Spool swarm chat")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", default=3000, type=int)
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=ROOT / "swarm.yaml",
+        help="Path to a complete swarm YAML configuration",
+    )
     args = parser.parse_args()
-    web.run_app(Demo().app(), host=args.host, port=args.port)
+    web.run_app(Demo(args.config).app(), host=args.host, port=args.port)

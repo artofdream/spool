@@ -1,6 +1,6 @@
 # Spool operator guide
 
-Spool is a Rust message router and inference gateway with Python forecasting agents. [Chat](protocols.md) supports two coordination protocols. The separate dashboard shown below uses one live Polymarket stock contract. Each agent makes a decision, posts to a shared board, sends its observation to two neighbors, reads both channels and makes a second decision. A run ends when every agent finishes.
+Spool is a Rust message router and inference gateway with Python forecasting agents. [Chat](protocols.md) supports Peer-to-peer, Hierarchical and Debate. The separate dashboard shown below uses one live Polymarket stock contract. Each agent makes a decision, posts to a shared board, sends its observation to two neighbors, reads both channels and makes a second decision. A run ends when every agent finishes.
 
 ![White dashboard showing a completed forecast and the live NVIDIA price](dashboard.png)
 
@@ -28,7 +28,7 @@ export SPOOL_IN_FLIGHT=32
 python -m spool
 ```
 
-Open [Chat](http://127.0.0.1:3000) for peer-to-peer research. To run Hierarchical too, install the extra local weights with `python scripts/local_model.py --hierarchical` before starting Spool, or [configure three model endpoints](protocols.md#serve-the-models).
+Open [Chat](http://127.0.0.1:3000) for Peer-to-peer or Debate. To run Hierarchical too, install the extra local weights with `python scripts/local_model.py --hierarchical` before starting Spool, or [configure three model endpoints](protocols.md#serve-the-models). Chat uses the model IDs in `swarm.yaml`. The dashboard uses `SPOOL_MODEL`, which also supplies the peer model for older YAML files that omit it.
 
 For the original forecast, open [the dashboard](http://127.0.0.1:3000/dashboard), choose **Change market**, select a stock question and click **Run swarm**. Select an agent for its private inbox and estimates. In **Messages → Board**, select the author’s **Agent ID** to inspect the agent that posted that observation. **Market data** shows the original quote and the observations behind the forecasts. **Run history** reopens saved runs. This private, single-user server has no built-in authentication. The interface permits one active forecast at a time.
 
@@ -69,13 +69,13 @@ At 30,000 agents, two calls each require an average of 166.7 completed calls/s b
 
 ### Measured six-minute capacity
 
-Each population below passed three consecutive complete cycles on the same host. These are demonstrated lower bounds on the recorded market workload. The [benchmark report](../bench/vast/README.md) includes timings, concurrency settings, costs and links to every trial.
+Each number counts the agents in one swarm on the listed GPU host and model. Each swarm completed three consecutive cycles. These are demonstrated lower bounds on the recorded market workload. The [benchmark report](../bench/vast/README.md) includes timings, concurrency settings, costs and links to every trial.
 
 | Host | Qwen3-0.6B | Qwen3.5-2B | Qwen3.5-9B |
 |---|---:|---:|---:|
-| RTX PRO 6000 WS | 38,003 | 13,227 | 4,008 |
-| H100 SXM | 19,496 | 12,144 | 5,975 |
-| 8 × H200 | 109,925 | 57,039 | 50,167 |
+| RTX PRO 6000 WS | 38,003 agents | 13,227 agents | 4,008 agents |
+| H100 SXM | 19,496 agents | 12,144 agents | 5,975 agents |
+| 8 × H200 | 109,925 agents | 57,039 agents | 50,167 agents |
 
 ### Run the GPU matrix
 

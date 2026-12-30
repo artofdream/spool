@@ -12,6 +12,7 @@ import httpx
 from aiohttp import web
 
 from .data import Replay, Unavailable
+from .debate import DebateProtocol
 from .harness import ROOT
 from .hierarchical import HierarchicalProtocol
 from .models import model_routes
@@ -20,12 +21,15 @@ from .renderer import render
 from .research import MARKET, capture
 
 LOG = logging.getLogger(__name__)
+PROTOCOLS = {
+    cls.name: cls for cls in (PeerToPeerProtocol, HierarchicalProtocol, DebateProtocol)
+}
 
 
 def parse_input(payload, protocol=None):
     if not isinstance(payload, dict):
         raise TypeError("Enter a question and a Polymarket link.")
-    protocol = protocol or PeerToPeerProtocol("")
+    protocol = protocol or PeerToPeerProtocol()
     count = payload.get("agents", protocol.settings()["size"])
     protocol.participants(count)
     q, link, notes = (payload.get(key, "") for key in ("question", "link", "notes"))
@@ -42,10 +46,11 @@ def completed(path: Path):
     meta = json.loads((path / "metadata.json").read_text())
     snapshot = Replay(path / "snapshot.json")
     protocol = meta.get("protocol", "peer_to_peer")
-    reader = {p.name: p for p in (PeerToPeerProtocol, HierarchicalProtocol)}[protocol]
-    board, detail = reader.results(path, meta)
+    board, detail = PROTOCOLS[protocol].results(path, meta)
     if board.stats != meta["stats"] or any(
-        detail[k] != meta[k] for k in ("worker_stats", "traffic") if k in detail
+        detail[k] != meta[k]
+        for k in ("worker_stats", "team_stats", "traffic")
+        if k in detail
     ):
         raise ValueError("Answers do not match the saved run")
     return {
@@ -86,29 +91,48 @@ class ResearchChat:
         self.directory = demo.directory / "research"
         config = demo.settings["chat"]
         self.default = config["default_protocol"]
-        peer = PeerToPeerProtocol(demo.model, **config["peer_to_peer"])
-        tree = HierarchicalProtocol(**config["hierarchical"])
-        missing = []
-        if demo.local:
-            missing = [
-                key for key in tree.models.values() if not demo.local.available(key)
-            ]
-            if not missing:
-                tree.routes = {
-                    model: demo.local.url(model) for model in tree.models.values()
-                }
-        else:
-            tree.routes = model_routes(tree.models, demo.base_url)
-        self.protocols: dict[str, SwarmProtocol] = {peer.name: peer, tree.name: tree}
-        self.options = {
-            name: protocol.settings() for name, protocol in self.protocols.items()
+        allow_switch = config.get("allow_protocol_switch", True)
+        if type(allow_switch) is not bool:
+            raise ValueError("chat.allow_protocol_switch must be a boolean")
+        unknown = set(config) - {
+            "default_protocol",
+            "allow_protocol_switch",
+            *PROTOCOLS,
         }
-        if missing:
-            self.options[tree.name]["unavailable"] = (
-                "Install the extra models with python scripts/local_model.py --hierarchical and restart Spool."
-            )
-        if self.default not in self.protocols:
+        if unknown:
+            raise ValueError(f"Unknown chat setting: {next(iter(unknown))}")
+        self.protocols: dict[str, SwarmProtocol] = {}
+        for name, protocol_type in PROTOCOLS.items():
+            if name not in config:
+                continue
+            settings = config[name]
+            if not isinstance(settings, dict):
+                raise TypeError(f"Expected a mapping under chat.{name}")
+            if name == "peer_to_peer":
+                settings = {"model": demo.model, **settings}
+            try:
+                self.protocols[name] = protocol_type(**settings)
+            except (ValueError, TypeError) as exc:
+                raise ValueError(f"Invalid chat.{name} configuration: {exc}") from exc
+        if not isinstance(self.default, str) or self.default not in self.protocols:
             raise ValueError("Unknown default chat protocol")
+        self.options = {}
+        for name, protocol in self.protocols.items():
+            options = self.options[name] = protocol.settings()
+            if not allow_switch and name != self.default:
+                options["disabled"] = True
+                continue
+            if demo.local:
+                models = set(protocol.models.values())
+                if not all(demo.local.available(model) for model in models):
+                    options["unavailable"] = (
+                        "Install local models with python scripts/local_model.py --hierarchical "
+                        "or configure vLLM for custom models. Restart Spool afterwards."
+                    )
+                    continue
+                protocol.routes = {model: demo.local.url(model) for model in models}
+            else:
+                protocol.routes = model_routes(protocol.models, demo.base_url)
         self.run = None
         self.board = None
         self.archive = None
@@ -140,7 +164,7 @@ class ResearchChat:
                 "protocols": self.options,
                 "default_protocol": self.default,
                 "renderer": self.model,
-                "model": self.demo.model,
+                "model": self.options[self.default]["model"],
                 "busy": bool(self.demo.job and not self.demo.job.done()),
             }
         )
@@ -162,8 +186,15 @@ class ResearchChat:
                 protocol = self.protocols.get(payload.get("protocol", self.default))
                 if not protocol:
                     raise ValueError("Unknown swarm protocol.")
-                question, link, notes, count = parse_input(payload, protocol)
                 options = self.options[protocol.name]
+                if options.get("disabled"):
+                    return web.json_response(
+                        {
+                            "error": "This protocol is disabled in the chat configuration."
+                        },
+                        status=403,
+                    )
+                question, link, notes, count = parse_input(payload, protocol)
                 if "unavailable" in options:
                     raise Unavailable(options["unavailable"])
                 market = await demo.data.from_link(link)
@@ -280,7 +311,7 @@ class ResearchChat:
     async def summary(self, request):
         json_only(request)
         run, board = await self.require_complete(request)
-        if not self.model or run["protocol"] != "peer_to_peer":
+        if not self.model or run["protocol"] != "peer_to_peer" or run["private_final"]:
             raise web.HTTPNotFound()
         async with self.summary_lock:
             if not run.get("summary"):

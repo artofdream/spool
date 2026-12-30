@@ -4,7 +4,7 @@ These measurements cover a complete swarm cycle on a single machine. Each count 
 
 ## Results from 29 December 2026
 
-| Host | Model | Agents | Slots per GPU | Median (s) | Slowest (s) | Calls/s | Cost per 1k |
+| Host | Model | Agents per swarm | Slots per GPU | Median (s) | Slowest (s) | Calls/s | Cost per 1k |
 |---|---|---:|---:|---:|---:|---:|---:|
 | RTX PRO 6000 WS | Qwen3-0.6B | 38,003 | 512 | 325.67 | 332.76 | 233.39 | $0.0051 |
 | RTX PRO 6000 WS | Qwen3.5-2B | 13,227 | 512 | 323.51 | 331.77 | 81.77 | $0.0148 |

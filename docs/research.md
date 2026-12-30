@@ -8,6 +8,8 @@ Follow the [demo setup](guide.md#start-the-demo) and open [Chat](http://127.0.0.
 
 ## What agents do
 
+This walkthrough uses the default Peer-to-peer settings. For board-only or private exchanges, see [Configure communication](protocols.md#configure-communication). The standalone research CLI below keeps the original two-way exchange.
+
 The [research harness](../spool/research.py) extends `PolymarketHarness`. Python schedules the stages, binds agent identities and calls the tools. The model chooses a tool, generates forecasts, selects a peer post and writes the two sides of each private exchange. This bounded protocol makes the amount of work predictable.
 
 | Stage | Action |

@@ -45,6 +45,7 @@
       <button id="followup"><i data-icon="messages"></i>Ask a follow-up</button>
       <section class="panel" aria-label="Final answer distribution">
         <div class="row"><h2 id="distribution">Final answers</h2><span class="verified" id="verified"></span></div>
+        <div id="teams" aria-label="Average final probability of YES by team" hidden></div>
         <div class="plot">
           <div class="metric">
             <p>Mean probability of YES</p>
@@ -60,7 +61,7 @@
           </div>
         </div>
         <div class="share" id="split"></div>
-        <p id="limits">The forecasts share a market snapshot. Agreement alone cannot establish forecast accuracy.</p>
+        <p id="limits">Spool checks who submitted each forecast and counts it once. Agents share one market snapshot and can make unsupported claims.</p>
         <details id="breakdown"><summary>Research activity</summary><div id="operations"></div></details>
         <div id="render" hidden>
           <p id="disclosure"></p>
@@ -86,6 +87,7 @@
     <div class="modes" role="group" aria-label="Communication protocol">
       <button id="peer_to_peer" aria-pressed="true"><i data-icon="peers"></i>Peer-to-peer</button>
       <button id="hierarchical" aria-pressed="false"><i data-icon="tree"></i>Hierarchical</button>
+      <button id="debate" aria-pressed="false" hidden><i data-icon="debate"></i>Debate</button>
     </div>
     <p id="route" aria-live="polite">Broadcast your question to the entire swarm.</p>
     <form id="ask">

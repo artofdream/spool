@@ -14,12 +14,17 @@ const stages = {
   investigate: ['Checking market evidence', 'Workers examine the contract, price levels and recent history.'],
   aggregate: ['Reconciling reports', 'Managers verify every worker report and summarize the evidence for the orchestrator.'],
   decide: ['Making the final call', 'The orchestrator weighs the managers’ findings and answers your question.'],
+  prepare: ['Preparing the debate', 'Both teams read the request and check the same market snapshot.'],
+  argument: ['Opening arguments', 'Each YES and NO advocate makes a case using its market observations.'],
+  challenge: ['Challenges', 'Each agent questions a specific claim from its opponent.'],
+  rebuttal: ['Rebuttals', 'Each agent responds to its opponent’s challenge and can correct its case.'],
+  vote: ['Independent forecasts', 'Advocacy ends. Each agent weighs both cases and estimates the chance of YES.'],
   snapshot: ['Checking the contract', 'Getting a fresh Polymarket quote, order book and price history.'],
-  initial: ['Researching the market', 'Agents read the shared request, list friends, choose a market tool and form an initial estimate.'],
-  broadcast: ['Sharing research', 'Each agent posts to a board and sends a copy to a friend on another board.'],
-  questions: ['Asking follow-up questions', 'Agents read their boards and message the author of a post they selected.'],
+  initial: ['Researching the market', 'Agents read the request, choose a market tool and form an initial estimate.'],
+  broadcast: ['Sharing research', 'Each agent shares its estimate with the rest of its group.'],
+  questions: ['Asking follow-up questions', 'Agents choose a peer estimate and message its author.'],
   answers: ['Replying to peers', 'Authors check their inboxes and respond using their own evidence.'],
-  review: ['Publishing final answers', 'Each agent reads its reply and posts one final_answer. Spool checks every sender before counting the votes.'],
+  review: ['Verifying final answers', 'Agents reconsider their forecasts using peer evidence. Spool checks every sender before counting the votes.'],
 };
 let current, renderer, example, timer, searchTimer, offset = 0, sequence = 0;
 
@@ -41,7 +46,7 @@ function error(e) {
 }
 
 function draw(stats, midpoint) {
-  text('verified', '✓ ' + num(stats.count) + ' verified');
+  text('verified', '✓ ' + num(stats.count) + ' counted');
   text('mean', pct(stats.mean));
   text('median', pct(stats.median));
   text('mid', pct(midpoint * 100));
@@ -76,6 +81,20 @@ function draw(stats, midpoint) {
   }));
 }
 
+function drawTeams(stats) {
+  show('teams', Boolean(stats));
+  if (!stats) return;
+  $('teams').replaceChildren(...Object.entries(teams).map(([side,label]) => {
+    const row = document.createElement('div'), value = document.createElement('b');
+    const track = document.createElement('span'), bar = document.createElement('i');
+    value.textContent = pct(stats[side].mean) + ' YES';
+    bar.style.width = stats[side].mean + '%';
+    track.append(bar);
+    row.append(label + ' · ' + num(stats[side].count), value, track);
+    return row;
+  }));
+}
+
 async function search(start = 0) {
   const id = ++sequence;
   const params = new URLSearchParams({q: $('find').value, type: $('type').value, offset: start});
@@ -85,7 +104,16 @@ async function search(start = 0) {
     offset = start;
     $('posts').replaceChildren(...data.posts.map(p => {
       const tr = document.createElement('tr');
-      for (const value of [p.sender, p.board, p.message_type]) tr.insertCell().textContent = value;
+      tr.insertCell().textContent = p.sender;
+      const board = tr.insertCell();
+      if (current.protocol === 'debate' && p.board !== 'answers') {
+        const pair = document.createElement('button');
+        pair.textContent = p.board;
+        pair.title = 'Follow this pair’s debate';
+        pair.onclick = () => { $('find').value = p.board; $('type').value = ''; search(); };
+        board.append(pair);
+      } else board.textContent = p.board;
+      tr.insertCell().textContent = p.message_type;
       const cell = tr.insertCell();
       if (p.message_type === 'final_answer') {
         const answer = JSON.parse(p.message), b = document.createElement('b');
@@ -104,28 +132,31 @@ async function search(start = 0) {
   } catch (e) { if (id === sequence) error(e); }
 }
 
-const labels = {peer_to_peer:'Peer-to-peer', hierarchical:'Hierarchical'};
+const labels = {peer_to_peer:'Peer-to-peer', hierarchical:'Hierarchical', debate:'Debate'};
+const teams = {pro:'YES team', con:'NO team'};
 const sequences = {
   peer_to_peer: ['snapshot','initial','broadcast','questions','answers','review'],
   hierarchical: ['snapshot','delegate','assign','investigate','aggregate','decide'],
 };
-let options, protocol, market, pending = false;
+let options, protocol, defaultProtocol, market, pending = false;
 const sizes = {};
 const mesh = drawMesh($('mesh'));
 const modelName = name => name.split('/').pop();
+const rounds = count => count + (count === 1 ? ' round' : ' rounds');
 
 function selectProtocol(name) {
-  if (!options) return;
+  if (!options?.[name] || options[name].disabled) return;
   if (protocol && protocol !== name && following) clearFollowup();
   protocol = name;
   for (const id of Object.keys(labels)) $(id).setAttribute('aria-pressed', id === name);
   const tree = name === 'hierarchical', cfg = options[name], count = sizes[name];
   text('count', num(count) + (tree ? ' workers' : ' agents'));
-  text('route', cfg.unavailable || (tree
-    ? 'Message the ' + modelName(cfg.models.orchestrator) + ' orchestrator. It delegates to ' + cfg.managers + (cfg.managers === 1 ? ' manager.' : ' managers.')
-    : 'Broadcast your question to all ' + num(count) + ' agents.'));
+  let route = 'Broadcast your question to all ' + num(count) + ' agents.';
+  if (tree) route = 'Message the ' + modelName(cfg.models.orchestrator) + ' orchestrator. It delegates to ' + cfg.managers + (cfg.managers === 1 ? ' manager.' : ' managers.');
+  if (name === 'debate') route = 'YES and NO teams · ' + num(count / 2) + ' per side · ' + rounds(cfg.rounds) + ' of challenges and replies.';
+  text('route', cfg.unavailable || route);
   $('send').disabled = pending || Boolean(cfg.unavailable);
-  mesh(tree);
+  mesh(name);
 }
 
 function selectMarket(item) {
@@ -184,8 +215,14 @@ $('followup').onclick = () => {
 
 function busy(value) {
   pending = value;
-  for (const id of ['history','new','market','extra','population','question','notes','followup',...Object.keys(labels)])
+  for (const id of ['history','new','market','extra','population','question','notes','followup'])
     $(id).disabled = value;
+  for (const name of Object.keys(labels)) {
+    show(name, Boolean(options?.[name]));
+    const locked = Boolean(options?.[name]?.disabled);
+    $(name).disabled = value || locked;
+    $(name).title = locked ? 'Disabled in the server configuration' : '';
+  }
   $('send').disabled = value || Boolean(options?.[protocol]?.unavailable);
 }
 
@@ -206,7 +243,8 @@ function startChat() {
   $('question').placeholder = 'Ask a question about this market…';
   context(false);
   selectMarket(example);
-  selectProtocol(protocol);
+  for (const [name, cfg] of Object.entries(options)) sizes[name] = cfg.size;
+  selectProtocol(defaultProtocol);
   window.scrollTo(0,0);
 }
 
@@ -215,14 +253,15 @@ function display(run) {
   const changed = current?.id !== run.id;
   current = run;
   const done = run.stage === 'complete', failed = run.stage === 'failed';
-  const tree = run.protocol === 'hierarchical';
+  const tree = run.protocol === 'hierarchical', debate = run.protocol === 'debate';
+  const cfg = options[run.protocol] || {disabled:true};
   if (changed) {
     sequence++;
     error();
-    const cfg = options[run.protocol], n = run.workers || run.agents;
+    const n = run.workers || run.agents;
     if (n >= cfg.min && n <= cfg.max) sizes[run.protocol] = n;
     selectMarket({question:run.contract,link:run.link});
-    selectProtocol(run.protocol);
+    selectProtocol(cfg.disabled ? defaultProtocol : run.protocol);
     $('question').value = $('notes').value = '';
     $('question').placeholder = 'Ask another question about this market…';
     context(false);
@@ -238,7 +277,9 @@ function display(run) {
   show('activity', !done && !failed);
   show('answer', done);
   show('result', done);
-  text('label', (tree ? 'Orchestrator' : 'Peer-to-peer') + ' · ' + modelName(run.model) + ' · ' + num(run.agents) + ' agents');
+  show('followup', !cfg.disabled);
+  const title = tree ? 'Orchestrator' : labels[run.protocol];
+  text('label', title + ' · ' + (debate ? rounds(run.rounds) : modelName(run.model)) + ' · ' + num(run.agents) + ' agents');
   text('asked', run.question);
   text('context', run.notes);
   text('contract', (run.contract === run.question ? 'Polymarket' : run.contract) + ' ↗');
@@ -252,9 +293,17 @@ function display(run) {
     return;
   }
   if (!done) {
-    const phases = sequences[run.protocol];
-    const [label,hint] = stages[run.stage];
-    text('phase', label);
+    let phases = sequences[run.protocol];
+    if (debate) {
+      phases = ['snapshot','prepare','argument'];
+      for (let i = 1; i <= run.rounds; i++) phases.push('challenge_'+i,'rebuttal_'+i);
+      phases.push('vote');
+    } else if (!tree && !cfg.channels.peer.direct_messages) {
+      phases = ['snapshot','initial','broadcast','review'];
+    }
+    const [stage,number] = run.stage.split('_');
+    const [label,hint] = stages[stage];
+    text('phase', number ? label + ' · Round ' + number + ' of ' + run.rounds : label);
     text('explain', hint);
     text('amount', run.total ? num(run.done) + ' / ' + num(run.total) : '');
     if (run.total) $('progress').value = (phases.indexOf(run.stage) + run.done / run.total) / phases.length;
@@ -264,13 +313,14 @@ function display(run) {
   }
   text('answer', tree ? run.decision.p + '% YES. ' + run.decision.text
     : 'The swarm estimates a ' + pct(run.stats.mean) + ' chance of YES, compared with a market midpoint of ' + pct(run.midpoint * 100) + '.');
-  text('distribution', tree ? 'Worker estimates' : 'Final answers');
+  text('distribution', tree ? 'Worker estimates' : debate ? 'After the debate' : 'Final answers');
+  drawTeams(run.team_stats);
   draw(tree ? run.worker_stats : run.stats, run.midpoint);
   const details = [];
-  if (tree) {
+  if (tree || debate) {
     for (const [role,model] of Object.entries(run.models)) {
-      const count = {orchestrator:1,manager:run.managers,worker:run.workers}[role];
-      details.push(num(count) + ' × ' + role + ' · ' + modelName(model));
+      const count = debate ? run.agents / 2 : {orchestrator:1,manager:run.managers,worker:run.workers}[role];
+      details.push(num(count) + ' × ' + (teams[role] || role) + ' · ' + modelName(model));
     }
     details.push(num(run.traffic.direct || 0)+' direct messages',num(run.traffic.board || 0)+' board posts');
   }
@@ -280,14 +330,17 @@ function display(run) {
     span.textContent = value;
     return span;
   }));
-  show('render', Boolean(renderer) && !tree);
+  show('render', Boolean(renderer) && run.protocol === 'peer_to_peer' && !run.private_final);
   text('disclosure', 'Optional · Share the contract, statistics and matching public posts with ' + renderer + ' via OpenRouter. Posts can reflect your notes.');
   text('summary', run.summary || '');
   show('summarize', !run.summary);
   const hasPosts = Boolean(run.stats.boards);
   show('boards', hasPosts);
   $('find').value = '';
-  $('type').value = run.private_final ? 'research' : 'final_answer';
+  const filters = debate ? {argument:'Arguments',challenge:'Challenges',rebuttal:'Rebuttals'} : {research:'Research'};
+  $('type').replaceChildren(...Object.entries({final_answer:'Final answers',...filters,'':'All public posts'})
+    .map(([key,label]) => new Option(label,key)));
+  $('type').value = debate ? '' : run.private_final ? 'research' : 'final_answer';
   if (hasPosts) search();
 }
 
@@ -298,10 +351,9 @@ async function refresh() {
     const first = !options;
     options = status.protocols;
     renderer = status.renderer;
+    defaultProtocol = status.default_protocol;
     if (first) {
       example = status.default;
-      protocol = status.default_protocol;
-      for (const [name, cfg] of Object.entries(options)) sizes[name] = cfg.size;
       busy(false);
       startChat();
     }
@@ -313,7 +365,7 @@ async function refresh() {
       timer = setTimeout(refresh, 2000);
     } else {
       busy(false);
-      selectProtocol(protocol);
+      selectProtocol(!options[protocol] || options[protocol].disabled ? defaultProtocol : protocol);
     }
   } catch(e) { error(e); timer = setTimeout(refresh, 4000); }
 }
@@ -374,17 +426,20 @@ $('population').onclick = () => {
   const cfg = options[protocol], tree = protocol === 'hierarchical';
   Object.assign($('agents'), {min:cfg.min,max:cfg.max,step:cfg.step,value:sizes[protocol]});
   text('sizeLabel',tree ? 'Workers' : 'Agents');
-  text('bounds',tree ? 'Each manager can supervise 1 to 100 workers.' : 'Choose a multiple of eight from 16 to 10,000.');
+  const hints = {
+    hierarchical:'Each manager can supervise 1 to 100 workers.',
+    peer_to_peer:'Choose a multiple of eight from 16 to 10,000. Peers research in groups of eight.',
+    debate:'Choose an even number from 2 to 10,000. Each YES agent faces one NO agent for ' + rounds(cfg.rounds) + '.',
+  };
+  text('bounds',hints[protocol]);
   $('roles').replaceChildren();
-  if (tree) {
-    for (const [role, model] of Object.entries(cfg.models)) {
-      const line = document.createElement('b'), access = document.createElement('p');
-      const rules = cfg.channels[role];
-      line.textContent = role[0].toUpperCase()+role.slice(1) + (role === 'manager' ? ' × '+cfg.managers : '') + ' · '+modelName(model);
-      access.textContent = [rules.direct_messages && 'Direct messages',rules.read_boards && 'Read boards',rules.post_boards && 'Post to boards'].filter(Boolean).join(' · ');
-      $('roles').append(line,access);
-    }
-  } else text('roles','All peers use '+modelName(cfg.model)+' and research in groups of eight.');
+  for (const [role, model] of Object.entries(cfg.models)) {
+    const line = document.createElement('b'), access = document.createElement('p');
+    const rules = cfg.channels[role];
+    line.textContent = (teams[role] || role[0].toUpperCase()+role.slice(1)) + (role === 'manager' ? ' × '+cfg.managers : '') + ' · '+modelName(model);
+    access.textContent = [rules.direct_messages && 'Direct messages',rules.read_boards && 'Read boards',rules.post_boards && 'Post to boards'].filter(Boolean).join(' · ');
+    $('roles').append(line,access);
+  }
   $('settings').showModal();
 };
 $('setCount').onsubmit = e => {

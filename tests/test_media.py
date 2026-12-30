@@ -1,5 +1,6 @@
 """Regression checks on the data shown in the launch film."""
 
+import csv
 import json
 import unittest
 from pathlib import Path
@@ -8,6 +9,15 @@ from media.aggregate import changes
 
 
 class FilmDataTests(unittest.TestCase):
+    def test_readme_labels_each_measured_swarm_size(self):
+        root = Path(__file__).resolve().parents[1]
+        readme = (root / "README.md").read_text()
+        with (root / "bench/vast/360s/confirmed.csv").open() as stream:
+            rows = list(csv.DictReader(stream))
+        self.assertEqual(len(rows), 9)
+        for row in rows:
+            self.assertIn(f"{int(row['agents']):,} agents", readme)
+
     def test_crossings_exclude_ties_and_within_side_revisions(self):
         records = [
             ("a", 95, 70),

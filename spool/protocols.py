@@ -1,13 +1,20 @@
 """The chat knows about runs. Each protocol owns its participants and turn order."""
 
+import asyncio
+import json
+import time
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 
 from .board import Board
 from .data import Replay
-from .research import SIZE, discuss
+from .harness import Harness, PolymarketHarness, Spool
+from .research import SIZE, Usage, discuss
+from .roles import PeerRole, Role
 
 
 @dataclass(frozen=True)
@@ -26,6 +33,8 @@ class Run:
 
 class SwarmProtocol(Protocol):
     name: str
+    models: dict[str, str]
+    routes: dict[str, str] | None
 
     def settings(self) -> dict:
         """Return public defaults, bounds and model names, never credentials."""
@@ -43,35 +52,138 @@ class SwarmProtocol(Protocol):
         ...
 
 
-@dataclass(frozen=True)
+class RoleProtocol:
+    """Shared inference, tool binding and recording for role-based protocols."""
+
+    def __init__(self, roles, routes=None):
+        self.roles = {key: Role(**value) for key, value in roles.items()}
+        self.models = {key: role.model for key, role in self.roles.items()}
+        self.routes = routes
+
+    def role_settings(self):
+        return {
+            "models": self.models,
+            "channels": {key: role.channels for key, role in self.roles.items()},
+        }
+
+    async def run_roles(self, request, network, discussion, researchers, **fields):
+        header = self.participants(request.size)
+        if request.slots < 1 or request.backend not in ("llama", "vllm"):
+            raise ValueError("Invalid inference configuration")
+        policy = network.policy()
+        log = request.directory / "messages.jsonl"
+        routes = self.routes or {
+            model: request.base_url for model in self.models.values()
+        }
+        usage = Usage()
+        counts = Counter()
+
+        def observe(owner, name, args, result):
+            counts[name] += 1
+
+        begin = time.monotonic()
+        async with Spool.start(
+            log,
+            list(policy["access"]),
+            policy,
+            request.base_url,
+            slots=request.slots,
+            model_routes=routes,
+        ) as bus:
+            bus.metrics = usage
+            bus.backend = request.backend
+            tools = {
+                key: PolymarketHarness(
+                    key, bus, request.data.market, request.data, observe
+                )
+                if key in researchers
+                else Harness(key, bus, observe)
+                for key in network.roles
+            }
+            tools["user"] = Harness("user", bus)
+            study = discussion(request, network, bus, tools)
+            await study.execute()
+
+        meta = dict(
+            **header,
+            protocol=self.name,
+            question=request.question,
+            notes=request.notes,
+            **fields,
+            channels=self.settings()["channels"],
+            seed=request.seed,
+            backend=request.backend,
+            tools=dict(counts),
+            usage=dict(usage.total),
+            timings_s=study.timings,
+            completed=datetime.now(UTC).isoformat(),
+            clock_s=round(time.monotonic() - begin, 3),
+        )
+        board, result = self.results(request.directory, meta)
+        meta.update(stats=board.stats, **result)
+        (request.directory / "metadata.json").write_text(json.dumps(meta, indent=2))
+
+
+class StagedDiscussion:
+    """A bounded set of tasks per stage. The next stage sees only finished work."""
+
+    def __init__(self, request, network, bus, tools):
+        self.run, self.network, self.bus, self.tools = request, network, bus, tools
+        self.timings = {}
+
+    async def stage(self, name, jobs, action):
+        start = time.monotonic()
+        done = 0
+        self.run.progress(name, done, len(jobs))
+        queue = iter(enumerate(jobs))
+
+        async def worker():
+            nonlocal done
+            for i, item in queue:
+                await action(item, i)
+                done += 1
+                self.run.progress(name, done, len(jobs))
+
+        async with asyncio.TaskGroup() as group:
+            for _ in range(min(len(jobs), self.run.slots * 2)):
+                group.create_task(worker())
+        self.timings[name] = round(time.monotonic() - start, 3)
+
+
 class PeerToPeerProtocol:
-    model: str
-    agents: int = 16
     name = "peer_to_peer"
 
+    def __init__(self, model=PeerRole.model, agents=16, **permissions):
+        self.role = PeerRole(model=model, **permissions)
+        self.agents = agents
+        self.models = {"peer": model}
+        self.routes = None
+        self.participants(agents)
+
     def settings(self):
-        self.participants(self.agents)
         return {
             "size": self.agents,
             "min": 2 * SIZE,
             "max": 10000,
             "step": SIZE,
-            "model": self.model,
+            "model": self.role.model,
+            "models": self.models,
+            "channels": {"peer": self.role.channels},
         }
 
     def participants(self, size):
         if type(size) is not int or not 2 * SIZE <= size <= 10000 or size % SIZE:
             raise ValueError("Use a multiple of eight between 16 and 10,000 agents.")
-        return {"agents": size, "model": self.model}
+        return {"agents": size, "model": self.role.model, "models": self.models}
 
     async def run(self, request):
         await discuss(
             request.data,
             request.directory,
-            request.base_url,
+            self.routes[self.role.model] if self.routes else request.base_url,
             count=request.size,
             seed=request.seed,
-            model=self.model,
+            peer=self.role,
             question=request.question,
             notes=request.notes,
             slots=request.slots,
@@ -83,4 +195,9 @@ class PeerToPeerProtocol:
     @staticmethod
     def results(path, meta):
         ids = [f"agent-{i:05d}" for i in range(meta["agents"])]
-        return Board(path / "messages.jsonl", ids), {}
+        private = meta.get("private_final", False)
+        return Board(path / "messages.jsonl", ids, private_final=private), {
+            "private_final": private,
+            "channels": meta.get("channels", {"peer": PeerRole().channels}),
+            "models": {"peer": meta["model"]},
+        }

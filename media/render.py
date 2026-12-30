@@ -14,10 +14,13 @@ from pathlib import Path
 from fontTools.ttLib import TTFont
 from PIL import Image, ImageColor, ImageDraw, ImageFont
 
+from media.networks import diagram
 from spool.harness import ROOT
 
 MEDIA = ROOT / "media"
-W, H, FPS, SECONDS = 1920, 1080, 24, 20
+W, H, FPS, SECONDS = 1920, 1080, 24, 24
+PROTOCOL_START = 2.18
+PROTOCOL_DURATION = 4
 INK = "#11101e"
 VIOLET = "#6734df"
 CYAN = "#0469c7"
@@ -160,7 +163,7 @@ def metrics(study):
     text(
         equipment,
         (38, 49),
-        f"Polymarket    /    {study['gpus']} × RTX PRO 6000 WS",
+        f"Peer-to-peer    /    {study['gpus']} × RTX PRO 6000 WS",
         34,
         525,
     )
@@ -482,18 +485,71 @@ class Revisions:
         place(out, self.mean, 106, 752 + 19 * (1 - p), p * fade)
 
 
+class Protocols:
+    """Three routing options, followed by selection of the recorded peer run."""
+
+    def __init__(self):
+        self.title = layer(1720, 145)
+        text(self.title, (0, 103), "Choose a protocol.", 94, 595, tracking=-3.8)
+        self.cards = []
+        for name, lines in [
+            ("Peer-to-peer", ("Peers share evidence", "and vote individually.")),
+            ("Hierarchical", ("Managers report to", "one orchestrator.")),
+            ("Debate", ("Opposing teams challenge", "each other’s evidence.")),
+        ]:
+            card = layer(548, 568)
+            ImageDraw.Draw(card).rounded_rectangle(
+                (3, 3, 544, 564), radius=38, outline=LIGHT, width=3, fill="white"
+            )
+            text(card, (274, 377), name, 57, 620, tracking=-1.7, center=True)
+            for j, line in enumerate(lines):
+                text(
+                    card,
+                    (274, 449 + 47 * j),
+                    line,
+                    37,
+                    455,
+                    GREY,
+                    tracking=-0.65,
+                    center=True,
+                )
+            self.cards.append(card)
+        self.selected = layer(548, 568)
+        draw = ImageDraw.Draw(self.selected)
+        draw.rounded_rectangle((3, 3, 544, 564), radius=38, outline=VIOLET, width=6)
+        draw.ellipse((466, 26, 517, 77), fill=VIOLET)
+        draw.line(
+            [(479, 52), (489, 62), (505, 42)], fill="white", joint="curve", width=5
+        )
+
+    def draw(self, brand, elapsed):
+        out = Image.new("RGB", (W, H), "white")
+        place(out, brand, 100, 79)
+        place(out, self.title, 108, 196)
+        chosen = ease(elapsed, 2.70, 3.05)
+        for i, card in enumerate(self.cards):
+            x = 105 + 581 * i
+            rise = ease(elapsed, i * 0.06, 0.27 + i * 0.06)
+            y = round(390 + 45 * (1 - rise) - 14 * (chosen if i == 0 else 0))
+            place(out, card, x, y)
+            out.paste(diagram(i, elapsed), (x + 34, y + 26))
+            if i == 0:
+                place(out, self.selected, x, y, chosen)
+        return out
+
+
 class Comparison:
     """Three measured populations per host, using the same CSV as the README."""
 
     def __init__(self, rows):
         self.tag = stamp("github.com/matt-quant-heads-io/spool")
         self.title = layer(1710, 155)
-        text(self.title, (0, 72), "Swarm size by GPU and model", 84, 590, tracking=-3)
+        text(self.title, (0, 72), "Number of agents per swarm", 84, 590, tracking=-3)
         text(
             self.title,
             (3, 137),
-            "Separate benchmark   /   Two model calls per agent   /   Three runs per setup",
-            38,
+            "Separate benchmark   /   Each swarm completed three runs with two model calls per agent.",
+            36,
             460,
             GREY,
         )
@@ -514,18 +570,19 @@ class Comparison:
             for end, (model, color) in zip(self.ends, MODELS, strict=True):
                 n = int(rows[hw, model]["agents"])
                 largest = max(int(rows[key, model]["agents"]) for key, _ in HOSTS)
+                right(im, end, 86, "agents", 31, 515, GREY)
                 right(
                     im,
-                    end,
+                    end - 110,
                     86,
                     f"{n:,}",
-                    68,
+                    62,
                     635 if highlight else 505,
                     color if highlight else INK,
                 )
-                x = end - 304
+                x = end - 350
                 ImageDraw.Draw(im).line((x, 113, end, 113), fill="#e9eaf1", width=5)
-                bars.append((x, 304 * n / largest, color))
+                bars.append((x, 350 * n / largest, color))
             self.hosts.append(im)
             self.bars.append(bars)
 
@@ -592,6 +649,7 @@ class Film:
             (row["hardware"], row["model"].split("-")[-1]): row for row in results
         }
         self.comparison = Comparison(benchmarks)
+        self.protocols = Protocols()
         study = json.loads((MEDIA / "nvidia.json").read_text())
         self.revisions = Revisions(study)
         self.population = study["agents"]
@@ -602,6 +660,17 @@ class Film:
         self.endpoints = (ctypes.c_float * 4)()
 
     def frame(self, t):
+        # Pause the recorded timeline while the protocol menu is visible.
+        elapsed = t - PROTOCOL_START
+        if 0 < elapsed < PROTOCOL_DURATION:
+            menu = self.protocols.draw(self.brand, elapsed)
+            opacity = window(elapsed, 0, PROTOCOL_DURATION, 0.24)
+            if opacity >= 1:
+                return menu
+            return Image.blend(self.recording(PROTOCOL_START), menu, opacity)
+        return self.recording(t if elapsed <= 0 else t - PROTOCOL_DURATION)
+
+    def recording(self, t):
         if t < 11.56:
             self.render(self.rgb, t, self.population, self.endpoints)
             out = Image.frombytes("RGB", (W, H), self.rgb.raw)

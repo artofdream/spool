@@ -1,4 +1,5 @@
 const paths = {
+ debate:'<path d="M4 4h10a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H8l-4 3v-3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm15 5h1a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2v3l-4-3h-5a2 2 0 0 1-2-2"/>',
  plus:'<path d="M12 5v14M5 12h14"/>',
  up:'<path d="M12 20V4m-7 7 7-7 7 7" stroke-width="2.3"/>',
  diagonal:'<path d="M5 19 19 5H6m13 0v13"/>',
