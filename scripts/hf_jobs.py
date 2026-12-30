@@ -34,6 +34,7 @@ FILES = (
     "spool/hierarchical.py",
     "spool/models.py",
     "spool/protocols.py",
+    "spool/relay.py",
     "spool/research.py",
     "spool/roles.py",
     "spool/runner.py",

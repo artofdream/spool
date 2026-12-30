@@ -103,7 +103,7 @@ class SwarmHarness(PolymarketHarness):
     async def ask_swarm(
         self, question: str, protocol: str | None = None, notes: str = ""
     ):
-        """Start one forecast with peer_to_peer, hierarchical or debate. Omit protocol for the YAML default. Poll swarm_result with the returned id."""
+        """Start a forecast with a protocol enabled by the host. Omit protocol for the YAML default. Poll swarm_result with the returned id."""
         return self.jobs.start(self._id, question, protocol, notes)
 
     @tool

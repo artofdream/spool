@@ -22,6 +22,7 @@ The Rust integration tests use `target/debug/spool` by default. Set `SPOOL_BIN` 
 ## Choosing a test
 
 - **Harnesses** belong in Python. Keep the caller's identity out of tool arguments. Annotate parameters and use a short docstring so MCP clients can discover new tools. See [the earnings example](examples/earnings.py).
+- **Communication protocols** can start from the [Relay tutorial](docs/protocols.md#extend-the-protocol). It shows how to set roles, restrict deliveries, register your class and expose it in Chat. Test with the [recorded market and local stubs](tests/test_relay.py).
 - **Delivery rules** belong in Rust. Include a rejection case and check that a failed send delivers nothing. Exercise private and public paths separately.
 - **Benchmarks** should specify hardware, model, concurrency, workload, timing window and completed cycles. Identify simulated or replayed inputs.
 - **Dashboard changes** should include a narrow-screen check and a screenshot when useful. Use public market data and avoid showing private messages.

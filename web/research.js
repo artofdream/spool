@@ -133,6 +133,8 @@ async function search(start = 0) {
 }
 
 const labels = {peer_to_peer:'Peer-to-peer', hierarchical:'Hierarchical', debate:'Debate'};
+const controls = new Map(Object.keys(labels).map(name => [name, $(name)]));
+const protocolLabel = name => options?.[name]?.label || labels[name] || name.replaceAll('_', ' ');
 const teams = {pro:'YES team', con:'NO team'};
 const sequences = {
   peer_to_peer: ['snapshot','initial','broadcast','questions','answers','review'],
@@ -144,14 +146,28 @@ const mesh = drawMesh($('mesh'));
 const modelName = name => name.split('/').pop();
 const rounds = count => count + (count === 1 ? ' round' : ' rounds');
 
+// New protocols can supply a label, route and ordered stage descriptions in
+// settings(). The standard vote chart and board search need no custom view.
+function setupProtocols() {
+  for (const name of Object.keys(options)) {
+    if (controls.has(name)) continue;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = protocolLabel(name);
+    document.querySelector('.modes').append(button);
+    controls.set(name, button);
+  }
+  for (const [name,button] of controls) button.onclick = () => selectProtocol(name);
+}
+
 function selectProtocol(name) {
   if (!options?.[name] || options[name].disabled) return;
   if (protocol && protocol !== name && following) clearFollowup();
   protocol = name;
-  for (const id of Object.keys(labels)) $(id).setAttribute('aria-pressed', id === name);
+  for (const [id,button] of controls) button.setAttribute('aria-pressed', id === name);
   const tree = name === 'hierarchical', cfg = options[name], count = sizes[name];
   text('count', num(count) + (tree ? ' workers' : ' agents'));
-  let route = 'Broadcast your question to all ' + num(count) + ' agents.';
+  let route = cfg.route || 'Broadcast your question to all ' + num(count) + ' agents.';
   if (tree) route = 'Message the ' + modelName(cfg.models.orchestrator) + ' orchestrator. It delegates to ' + cfg.managers + (cfg.managers === 1 ? ' manager.' : ' managers.');
   if (name === 'debate') route = 'YES and NO teams · ' + num(count / 2) + ' per side · ' + rounds(cfg.rounds) + ' of challenges and replies.';
   text('route', cfg.unavailable || route);
@@ -217,11 +233,11 @@ function busy(value) {
   pending = value;
   for (const id of ['history','new','market','extra','population','question','notes','followup'])
     $(id).disabled = value;
-  for (const name of Object.keys(labels)) {
-    show(name, Boolean(options?.[name]));
+  for (const [name,button] of controls) {
+    button.hidden = !options?.[name];
     const locked = Boolean(options?.[name]?.disabled);
-    $(name).disabled = value || locked;
-    $(name).title = locked ? 'Disabled in the server configuration' : '';
+    button.disabled = value || locked;
+    button.title = locked ? 'Disabled in the server configuration' : '';
   }
   $('send').disabled = value || Boolean(options?.[protocol]?.unavailable);
 }
@@ -278,7 +294,7 @@ function display(run) {
   show('answer', done);
   show('result', done);
   show('followup', !cfg.disabled);
-  const title = tree ? 'Orchestrator' : labels[run.protocol];
+  const title = tree ? 'Orchestrator' : protocolLabel(run.protocol);
   text('label', title + ' · ' + (debate ? rounds(run.rounds) : modelName(run.model)) + ' · ' + num(run.agents) + ' agents');
   text('asked', run.question);
   text('context', run.notes);
@@ -293,20 +309,20 @@ function display(run) {
     return;
   }
   if (!done) {
-    let phases = sequences[run.protocol];
+    let phases = sequences[run.protocol] || ['snapshot', ...Object.keys(cfg.stages || {})];
     if (debate) {
       phases = ['snapshot','prepare','argument'];
       for (let i = 1; i <= run.rounds; i++) phases.push('challenge_'+i,'rebuttal_'+i);
       phases.push('vote');
-    } else if (!tree && !cfg.channels.peer.direct_messages) {
+    } else if (run.protocol === 'peer_to_peer' && !cfg.channels.peer.direct_messages) {
       phases = ['snapshot','initial','broadcast','review'];
     }
-    const [stage,number] = run.stage.split('_');
-    const [label,hint] = stages[stage];
+    const [stage,number] = debate ? run.stage.split('_') : [run.stage];
+    const [label,hint] = cfg.stages?.[run.stage] || stages[stage] || [run.stage.replaceAll('_', ' '), ''];
     text('phase', number ? label + ' · Round ' + number + ' of ' + run.rounds : label);
     text('explain', hint);
     text('amount', run.total ? num(run.done) + ' / ' + num(run.total) : '');
-    if (run.total) $('progress').value = (phases.indexOf(run.stage) + run.done / run.total) / phases.length;
+    if (run.total && phases.includes(run.stage)) $('progress').value = (phases.indexOf(run.stage) + run.done / run.total) / phases.length;
     else $('progress').removeAttribute('value');
     timer = setTimeout(refresh, 1200);
     return;
@@ -353,6 +369,7 @@ async function refresh() {
     renderer = status.renderer;
     defaultProtocol = status.default_protocol;
     if (first) {
+      setupProtocols();
       example = status.default;
       busy(false);
       startChat();
@@ -385,7 +402,7 @@ $('history').onclick = async () => {
   try {
     const chats = await api('/history');
     $('chats').replaceChildren(...chats.map(run => listButton(run.question,
-      labels[run.protocol] + ' · ' + new Date(run.completed).toLocaleString(), async () => {
+      protocolLabel(run.protocol) + ' · ' + new Date(run.completed).toLocaleString(), async () => {
         try {
           const previous = await api('/'+run.id);
           $('recent').close();
@@ -431,7 +448,7 @@ $('population').onclick = () => {
     peer_to_peer:'Choose a multiple of eight from 16 to 10,000. Peers research in groups of eight.',
     debate:'Choose an even number from 2 to 10,000. Each YES agent faces one NO agent for ' + rounds(cfg.rounds) + '.',
   };
-  text('bounds',hints[protocol]);
+  text('bounds',hints[protocol] || 'Choose ' + cfg.min + ' to ' + num(cfg.max) + ' agents in steps of ' + cfg.step + '.');
   $('roles').replaceChildren();
   for (const [role, model] of Object.entries(cfg.models)) {
     const line = document.createElement('b'), access = document.createElement('p');
@@ -449,7 +466,6 @@ $('setCount').onsubmit = e => {
   $('settings').close();
 };
 for (const btn of document.querySelectorAll('.close')) btn.onclick = () => btn.closest('dialog').close();
-for (const name of Object.keys(labels)) $(name).onclick = () => selectProtocol(name);
 $('extra').onclick = () => {
   context($('notes').hidden);
   if (!$('notes').hidden) $('notes').focus();

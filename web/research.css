@@ -34,7 +34,7 @@ h1 span{color:var(--accent);background:linear-gradient(105deg,#8051ff,#5828d6);b
 h2{font-size:21px;line-height:1.25;font-weight:610;letter-spacing:-.04em}
 h3{font-size:13px;color:var(--muted);font-weight:540;margin-top:26px}
 #compose{max-width:766px;margin:0 auto;text-align:center}
-.modes{width:fit-content;border-radius:30px;margin:0 auto;gap:4px;padding:4px;border:1px solid var(--line)}
+.modes{width:fit-content;max-width:100%;flex-wrap:wrap;justify-content:center;border-radius:30px;margin:0 auto;gap:4px;padding:4px;border:1px solid var(--line)}
 .modes button{padding:9px 19px;line-height:20px;font-size:14px;border-radius:22px;color:#646178}
 .modes button:hover{color:var(--accent)}
 .modes button[aria-pressed=true]{background:#f2edff;color:#622eda;font-weight:590}

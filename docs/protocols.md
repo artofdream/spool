@@ -148,10 +148,77 @@ curl -sS http://127.0.0.1:3000/api/research \
   }'
 ```
 
-If the example market has closed, choose an active stock contract. Poll `GET /api/research` for progress and use `GET /api/research/history` to reopen a completed run. A Debate response has `stats` for all votes, `team_stats.pro` and `team_stats.con` for the two sides, and `traffic` for direct and board deliveries. For example, `GET /api/research/{id}/posts?type=challenge&q=debate-0000` lists public challenges for the first pair.
+If the example market has closed, use `GET /api/markets` and pass one of the returned `url` values as `link`. See the [runnable Python client](../README.md#use-your-own-ui). Keep browser requests on the same origin as Spool. This private server rejects cross-site submissions and has no built-in authentication.
+
+| Request | What your client should do |
+|---|---|
+| `GET /api/research` | Read `protocols`, `default_protocol`, `busy` and the current `run`. Show available modes, their limits and any `unavailable` explanation. |
+| `POST /api/research` | Send JSON as above. Save the returned `id` on HTTP 202. A 409 means a run is in progress. A 403 can mean the host has pinned another protocol. |
+| `GET /api/research` while running | Poll about once a second. Match `run.id` before rendering `stage`, `done` and `total`. Stop at `complete` or `failed`. On failure show `run.error`. |
+| `GET /api/research/history` | List the 30 most recent saved runs, including their IDs. |
+| `GET /api/research/{id}` | Reopen a completed result. The response is the run itself. An unfinished or unknown ID can return 404. |
+| `GET /api/research/{id}/posts?type=final_answer&offset=0` | Read up to ten public posts. Use `q` to filter by sender, board or content. Advance `offset` until you reach `total`. |
+
+`stats.mean` is a YES probability from 0 to 100. The market `midpoint` ranges from 0 to 1. Multiply the midpoint by 100 before comparing them. For Hierarchical, `decision` holds the orchestrator's answer and `worker_stats` holds the distribution of worker estimates. Debate returns `team_stats.pro` and `team_stats.con` alongside the overall vote. For example, `GET /api/research/{id}/posts?type=challenge&q=debate-0000` lists public challenges for the first pair.
 
 **Ask a follow-up** puts the previous question and answer in an editable context field. Review it before sending. Each turn uses a fresh snapshot. Private logs stay under `runs/research/`. Board search excludes DMs and user requests. The optional OpenRouter reader is available only for Peer-to-peer runs with public final answers.
 
 ## Extend the protocol
 
-See [SwarmProtocol](../spool/protocols.py) and [DebateProtocol](../spool/debate.py). Implement `settings()` for public controls, `participants(size)` for validation, `run(request)` for scheduling and `results(path, meta)` for replay. Register the class in `PROTOCOLS` in [runner.py](../spool/runner.py). Add progress labels and controls in the [chat client](../web/research.js). Test offline with a recorded snapshot and local model stubs as in [test_debate.py](../tests/test_debate.py).
+### Run the Relay example
+
+Relay asks a concrete question about communication. What happens if each reviewer sees evidence from just one scout? The [complete implementation](../spool/relay.py) uses two roles, one handoff per pair and one accepted vote per reviewer. Its [YAML file](../examples/relay.yaml) is separate from the default chat configuration.
+
+After [Getting Started](../README.md#getting-started), run the offline tests. They exercise the chat API, a recorded NVIDIA snapshot, local scripted inference endpoints and the compiled Rust router. They require no model download, GPU or credentials.
+
+```sh
+python -m unittest discover -s tests -p test_relay.py -v
+```
+
+To run the [same question with real models](../examples/relay.py), download the 2B weights once on Linux x86-64. If you already have the model on a running vLLM server, set `VLLM_BASE_URL` and skip the download.
+
+```sh
+python scripts/local_model.py
+python -m examples.relay
+```
+
+Expect `collect 2/2`, `assess 2/2`, two reviewer estimates and their mean. The estimates vary. This replay uses [recorded data](../examples/nvda.json) and discards its temporary log. To keep a log and ask about a live stock contract instead, start Chat on the example configuration.
+
+```sh
+python -m spool --config examples/relay.yaml
+```
+
+Open [Chat](http://127.0.0.1:3000), pick an active contract and click **Forecast this market**, then send. Look for **2 counted**. The default four-agent run writes five messages under `runs/research/<id>/messages.jsonl`. Only the last two appear in public board search.
+
+| Sender | Destination | Type | Count |
+|---|---|---|---:|
+| User | Shared `requests` board | `research_request` | 1 |
+| Each scout | Its own reviewer's inbox | `research` | 2 |
+| Each reviewer | Shared `answers` board | `final_answer` | 2 |
+
+### Change the communication rules
+
+In a copy of the example YAML, change the scout's `direct_messages` to `false` and `post_boards` to `true`. Leave the reviewer's `read_boards` enabled. Restart with `--config` pointing to that copy. Each scout now posts on its own board. In Chat, filter **Message boards** by **Research** to see the reports. Agent access is limited to the assigned pair. The host can inspect board posts across pairs.
+
+If you enable both routes, the reviewer checks both copies and uses the report once. Disabling both routes fails at startup. To keep the final votes private, set the reviewer's `post_boards` to `false`. Spool still verifies and counts the votes sent to the user.
+
+### Build your own variant
+
+Use a new name for a different turn order or voting rule. This lets Spool replay old runs using their original implementation. To change only a model, prompt or permission, edit YAML.
+
+1. **Define the roles.** Copy [relay.py](../spool/relay.py) to `spool/my_protocol.py`. Rename `RelayProtocol` to `MyProtocol`, set `name = "my_protocol"` and change the label in `settings()`. The [Role](../spool/roles.py) class validates the model ID, prompt and three channel flags. Keep credentials and private prompts out of `settings()` because the browser receives that dictionary.
+2. **Choose who can talk.** Adapt `RelayNetwork` to assign IDs and models. In `policy()`, pass the voter IDs to `broadcast_permissions`. Use `Channel.between` to agree on a route and `Channel.allow` to grant just that route to Rust. Set the maximum reads and sends for the busiest agent. Count both sends when a report travels by DM and board.
+3. **Choose the turn order.** In `execute()`, await each `stage(name, jobs, action)` before the next stage reads its output. Use `Channel.send` and `Channel.receive` for handoffs. `run_roles` supplies market tools only to the agent IDs passed in `researchers`. The [protocol interface](../spool/protocols.py) also supports a custom `run(request)` without the staged helper.
+4. **Define a valid result.** In `participants(size)`, reject invalid populations before inference. In `results(path, meta)`, reconstruct the expected voters from saved metadata. [Board](../spool/board.py) requires one `final_answer` per voter with a JSON integer `p` from 0 to 100 and a nonempty `text` reason. An extra, duplicate or missing voter invalidates the run.
+5. **Register it.** Add the following import and registration in [runner.py](../spool/runner.py), placing the assignment after the existing `PROTOCOLS` definition. If the module is imported there, include `"spool/my_protocol.py"` in [the worker file list](../scripts/hf_jobs.py) so the Hugging Face worker can also import the registry.
+
+```python
+from .my_protocol import MyProtocol
+
+PROTOCOLS[MyProtocol.name] = MyProtocol
+```
+
+6. **Expose it in Chat.** Copy the entire `relay:` block from [examples/relay.yaml](../examples/relay.yaml) under `chat` in a copy of [swarm.yaml](../swarm.yaml). Rename the block to `my_protocol:`. Keep `allow_protocol_switch: true` and restart with your config. Set `default_protocol: my_protocol` to select it on new chats. YAML can select only registered Python classes.
+7. **Check the UI and replay.** The [chat client](../web/research.js) builds the button from `label`, the help text from `route`, and population controls from `size`, `min`, `max` and `step`. In `stages`, map each stage name in execution order to a title and hint. The standard chart and board search work for protocols returning the usual vote distribution. A custom result such as a judge's decision needs a matching display in `display(run)`.
+
+Use [test_relay.py](../tests/test_relay.py) as the starting point for your own tests. Check an invalid population, a forbidden send, one successful handoff, the exact set of voters and replay of a damaged log. Run [the full suite](../CONTRIBUTING.md#local-checks) before opening a pull request.

@@ -11,7 +11,7 @@
   <a href="LICENSE"><img src="docs/badges/license.svg" height="28" alt="MIT license"></a>
 </p>
 
-**Spool** is an open-source toolkit built to make swarm research accessible to everyone. Start with a small experiment on a laptop, change who can talk to whom in [YAML](swarm.yaml), or [build a new protocol](docs/protocols.md#extend-the-protocol) and compare it with the existing ones on the same question.
+**Spool** is an open-source toolkit built to make swarm research accessible to everyone. Start with a small experiment on a laptop, [connect the chat UI](#connect-the-ui-to-your-swarm), or [build a new protocol](#build-a-communication-protocol) and compare it with the existing ones on the same question.
 
 Python runs agents and their tools. One Rust process provides private inboxes, shared message boards and a gateway to vLLM. It checks recipients, enforces send budgets, records deliveries and limits in-flight inference requests.
 
@@ -45,13 +45,33 @@ A protocol determines who receives your question, how agents exchange evidence a
 
 | Protocol | Who receives the question? | What comes back? |
 | --- | --- | --- |
-| [**Peer-to-peer**](docs/protocols.md#peer-to-peer) | All 16 peers read the broadcast. They research in groups of eight and contact peers on other boards. | A verified distribution of individual final answers. |
-| [**Hierarchical**](docs/protocols.md#hierarchical) | A 9B orchestrator gets a private message. It delegates to two 2B managers, who supervise eight 0.6B workers in total. | One decision from the orchestrator, alongside the distribution of worker estimates. |
-| [**Debate**](docs/protocols.md#debate) | Two teams of four agents use the 2B model to argue opposite sides. Each YES agent challenges one NO agent and answers that agent's challenge. | Independent final forecasts, each team's mean probability of YES and a searchable debate transcript for public posts. |
+| [**Peer-to-peer**](docs/protocols.md#peer-to-peer) | All 16 peers read the broadcast. They research in groups of eight and contact peers on other boards. | A chart of all 16 verified votes. |
+| [**Hierarchical**](docs/protocols.md#hierarchical) | A 9B orchestrator gets a private message. It delegates to two 2B managers, who supervise eight 0.6B workers in total. | One decision from the lead and a chart of worker estimates. |
+| [**Debate**](docs/protocols.md#debate) | Two teams of four use the 2B model to argue opposite sides. Each YES agent and its NO opponent challenge each other’s evidence. | All eight votes, the mean YES estimate for each team and a log of public posts. |
 
 ## Chat with a swarm
 
-Run these commands after the setup above to try all three protocols on a Linux x86-64 CPU. The first command downloads about 7.4 GB of quantized models. Omit `--hierarchical` for the smaller 2B installation, which supports Peer-to-peer and Debate.
+Use the [CPU setup](#local-cpu) for a first run, [connect a GPU](#local-or-remote-gpu) for inference, or [call the API](#use-your-own-ui) from another application.
+
+![Spool chat with Peer-to-peer, Hierarchical and Debate modes and an NVIDIA earnings question](docs/chat.png)
+
+## Connect the UI to your swarm
+
+The chat UI and API run together. Open the URL printed by `python -m spool` and send a question to start a new swarm. The Python host reads [swarm.yaml](swarm.yaml), selects the protocol and starts a Rust router for that run.
+
+```mermaid
+flowchart TD
+    UI["Chat or your own client"] <-->|"/api/research"| Host["Python host · protocol and agent tools"]
+    Market["Polymarket"] -->|"One snapshot per question"| Host
+    Host <-->|"Messages and model calls"| Bus["Rust router · permissions, inboxes and boards"]
+    Bus <-->|"Inference"| Model["Local llama.cpp or vLLM on a GPU host"]
+    Bus --> Log["Message log"]
+    Log -->|"Verify votes"| Host
+```
+
+### Local CPU
+
+After [Getting Started](#getting-started), run these commands to try all three protocols on Linux x86-64. The first command downloads about 7.4 GB of quantized models. Omit `--hierarchical` for the smaller 2B installation, which supports Peer-to-peer, Debate and the [Relay tutorial](#build-a-communication-protocol).
 
 ```sh
 python scripts/local_model.py --hierarchical
@@ -60,11 +80,83 @@ python -m spool
 
 Open [Chat](http://127.0.0.1:3000), select a protocol, choose a stock contract and send a question. Spool shares one live Polymarket snapshot across the swarm. Agents can read your notes. They cannot browse or place orders. **History** reopens completed chats. The [dashboard](http://127.0.0.1:3000/dashboard) still runs the original two-round forecast with a live chart and individual inboxes.
 
-![Spool chat with Peer-to-peer, Hierarchical and Debate modes and an NVIDIA earnings question](docs/chat.png)
-
 To start in **Debate**, change `chat.default_protocol` in [swarm.yaml](swarm.yaml) to `debate` and restart Spool. The other choices are `peer_to_peer` and `hierarchical`. Set `chat.allow_protocol_switch` to `false` to pin the selection in both chat and the API.
 
 Each protocol has its own population, models, prompts and communication settings. See the [protocol guide](docs/protocols.md) for YAML examples and multi-model vLLM, the [research guide](docs/research.md) for solo comparisons and optional OpenRouter summaries, and the [roadmap](docs/roadmap.md) for Recursive and Committee.
+
+### Local or remote GPU
+
+For Peer-to-peer and Debate, start the 2B model on the GPU machine in a separate [vLLM](https://docs.vllm.ai/en/latest/getting_started/installation/gpu/) environment. This example uses vLLM 0.22.1 on NVIDIA hardware.
+
+```sh
+vllm serve Qwen/Qwen3.5-2B --host 127.0.0.1 --port 18400 \
+  --max-model-len 4096 --language-model-only --gdn-prefill-backend triton
+```
+
+For a **remote GPU**, keep this SSH tunnel open on the machine running Spool. Replace `user@gpu-host` with your SSH destination. Skip this step for a local GPU.
+
+```sh
+ssh -N -L 127.0.0.1:18400:127.0.0.1:18400 user@gpu-host
+```
+
+Back in your Spool environment, confirm that the model ID matches the YAML and start the UI.
+
+```sh
+curl -fsS http://127.0.0.1:18400/v1/models
+VLLM_BASE_URL=http://127.0.0.1:18400/v1 python -m spool
+```
+
+Open [Chat](http://127.0.0.1:3000). For Hierarchical, also [route the 9B orchestrator and 0.6B workers](docs/protocols.md#serve-the-models). Keep the single-user UI on loopback. It has no built-in authentication. Remote inference still runs the protocol on the Spool host. The UI cannot attach to a separately launched batch job.
+
+### Use your own UI
+
+Your client can use the same API as Chat. With Spool running, try this Python example from a second terminal. It uses the first available stock market and the default protocol. Submitting a question uses the configured model servers.
+
+```python
+import time
+import httpx
+
+with httpx.Client(base_url="http://127.0.0.1:3000/api/", timeout=60) as api:
+    market = api.get("markets").raise_for_status().json()[0]
+    payload = {"question": market["question"], "link": market["url"]}
+    run = api.post("research", json=payload).raise_for_status().json()
+    run_id = run["id"]
+    while run["stage"] not in {"complete", "failed"}:
+        time.sleep(1)
+        run = api.get("research").raise_for_status().json()["run"]
+        if not run or run["id"] != run_id:
+            raise RuntimeError(f"Check history for run {run_id}")
+    if run["stage"] == "failed":
+        raise RuntimeError(run["error"])
+    print(f"{run['stats']['count']} verified votes · {run['stats']['mean']:g}% YES")
+```
+
+See the [API guide](docs/protocols.md#use-the-chat-api) for protocol selection, progress, saved results and message board search.
+
+## Build a communication protocol
+
+[Relay](spool/relay.py) is a small, opt-in example. Four agents form two pairs. Each scout reads the order book and sends one private report to its assigned reviewer. Reviewers check the quote and post the only two votes. Try changing a single permission and watch how the message log changes.
+
+```sh
+# Offline test with the real Rust router, recorded market and scripted model replies
+python -m unittest discover -s tests -p test_relay.py -v
+
+# With the local 2B model installed, replay the recorded NVIDIA question
+python -m examples.relay
+
+# Or open Relay in Chat and choose a live contract
+python -m spool --config examples/relay.yaml
+```
+
+Run the local replay and chat server one at a time because they use the same model port. The example config leaves your default [swarm.yaml](swarm.yaml) untouched.
+
+1. **Define roles and prompts** in [examples/relay.yaml](examples/relay.yaml). Each role has a model, a system prompt and three communication switches.
+2. **Set delivery rules** in `RelayNetwork.policy()`. Allow each scout to contact only its reviewer. Give only reviewers permission to post final answers.
+3. **Schedule the work** in `Relay.execute()`. All scouts finish before reviewers start. Reviewers receive reports through Rust.
+4. **Verify the result** in `RelayProtocol.results()`. The board checks that every reviewer voted exactly once.
+5. **Register your class** in [PROTOCOLS](spool/runner.py) and add its name under `chat` in YAML. Chat reads the label, route, population bounds and progress stages from `settings()`.
+
+Follow the [step-by-step protocol tutorial](docs/protocols.md#extend-the-protocol) to switch reports from DMs to boards, add a new protocol alongside the defaults and test denied deliveries.
 
 ## Run on Hugging Face Jobs
 
@@ -219,6 +311,7 @@ spool/
 │   ├── roles.py           Role settings and delivery permissions
 │   ├── hierarchical.py    Delegation, team reports and the final decision
 │   ├── debate.py          Opposing teams, challenges and rebuttals
+│   ├── relay.py           Opt-in scout and reviewer protocol tutorial
 │   ├── tree.py            Management teams and reporting lines
 │   ├── models.py          Local inference and model endpoints
 │   ├── research.py        Tool selection, peer questions and final answers
@@ -227,7 +320,7 @@ spool/
 │   ├── forecast.py        Two rounds of forecasting with a message exchange
 │   ├── benchmark.py       Workload runner and population search
 │   └── __main__.py        Dashboard server
-├── examples/              NVIDIA earnings harness and recorded market
+├── examples/              NVIDIA market replay, harness and Relay configuration
 ├── web/                   Dashboard, price chart and agent network
 ├── bench/                 Market fixture, measured GPU trials and comparison chart
 ├── scripts/               Model setup, MCP launcher, Hugging Face Jobs and benchmarks

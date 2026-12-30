@@ -10,10 +10,12 @@ from .debate import DebateProtocol
 from .hierarchical import HierarchicalProtocol
 from .models import model_routes
 from .protocols import PeerToPeerProtocol, Run, SwarmProtocol
+from .relay import RelayProtocol
 from .roles import PeerRole
 
 PROTOCOLS = {
-    cls.name: cls for cls in (PeerToPeerProtocol, HierarchicalProtocol, DebateProtocol)
+    cls.name: cls
+    for cls in (PeerToPeerProtocol, HierarchicalProtocol, DebateProtocol, RelayProtocol)
 }
 
 

@@ -135,8 +135,8 @@ def permissions(roles):
     }
 
 
-def broadcast_permissions(roles):
-    """Send a shared user request and receive one vote per agent, privately if needed."""
+def broadcast_permissions(roles, *, voters=None):
+    """Give everyone the question. Only voters may return a final answer."""
     access = permissions(roles)
     host = access["user"]
     for key, role in roles.items():
@@ -145,6 +145,8 @@ def broadcast_permissions(roles):
             access[key]["read"].add("requests")
         else:
             host["direct"].append(key)
+        if voters is not None and key not in voters:
+            continue
         if role.post_boards:
             access[key]["post"].add("answers")
             host["read"].add("answers")
