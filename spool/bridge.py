@@ -3,13 +3,14 @@
 import argparse
 import asyncio
 import json
+import os
 import re
 import signal
 from contextlib import AsyncExitStack, asynccontextmanager
-from functools import partial
 from pathlib import Path
 
 import httpx
+import yaml
 from mcp import types
 from mcp.server import Server
 from mcp.server.fastmcp.tools import Tool
@@ -17,6 +18,10 @@ from mcp.server.stdio import stdio_server
 
 from .data import MarketData, Replay, Unavailable
 from .harness import ROOT, PolymarketHarness, swarm
+from .jobs import SwarmHarness, SwarmJobs
+from .models import LocalModels
+from .roles import PeerRole
+from .runner import ProtocolCatalog
 
 SOCKETS = ROOT / "runs" / "mcp"
 CLIENTS = ["opencode", "pi", "hermes", "openclaw"]
@@ -41,7 +46,9 @@ def server_for(agent, instructions):
     async def call(name, arguments):
         try:
             result = await agent.call(name, **arguments)
-        except (httpx.HTTPError, Unavailable):
+        except (PermissionError, Unavailable) as exc:
+            raise ValueError(str(exc)) from None
+        except httpx.HTTPError:
             raise ValueError(
                 "Market data unavailable. Check the contract or retry later."
             ) from None
@@ -70,14 +77,45 @@ class SocketText:
         await self.writer.drain()
 
 
-async def session(server, reader, writer):
-    stream = SocketText(reader, writer)
+@asynccontextmanager
+async def listen(server, path):
+    clients = set()
+    closing = False
+
+    async def session(reader, writer):
+        stream = SocketText(reader, writer)
+        try:
+            async with stdio_server(stream, stream) as (incoming, outgoing):
+                await server.run(
+                    incoming, outgoing, server.create_initialization_options()
+                )
+        finally:
+            clients.discard(writer)
+            writer.close()
+            await writer.wait_closed()
+
+    def connect(reader, writer):
+        if closing:
+            # Accept may have been queued before the listener was closed.
+            writer.close()
+            return
+        clients.add(writer)
+        return session(reader, writer)
+
+    listener = await asyncio.start_unix_server(connect, path=path, limit=1048576)
     try:
-        async with stdio_server(stream, stream) as (incoming, outgoing):
-            await server.run(incoming, outgoing, server.create_initialization_options())
+        yield
     finally:
-        writer.close()
-        await writer.wait_closed()
+        closing = True
+        listener.close()
+        # Background gateways can keep a stdio relay open after the CLI exits.
+        # Close accepted streams before waiting for the listener to drain.
+        for writer in clients:
+            writer.close()
+        try:
+            await listener.wait_closed()
+        finally:
+            path.unlink(missing_ok=True)
 
 
 @asynccontextmanager
@@ -95,18 +133,14 @@ async def bridge(agents, directory=SOCKETS, *, instructions=""):
             server = server_for(
                 agent, f"You are {name}. Members: {', '.join(agents)}. {instructions}"
             )
-            listener = await asyncio.start_unix_server(
-                partial(session, server), path=path, limit=1048576
-            )
-            stack.callback(path.unlink, missing_ok=True)
-            await stack.enter_async_context(listener)
+            await stack.enter_async_context(listen(server, path))
         yield
 
 
 async def main(args):
     replay = Replay(args.snapshot)
     market = replay.market
-    async with httpx.AsyncClient(timeout=25) as http:
+    async with httpx.AsyncClient(timeout=25) as http, AsyncExitStack() as stack:
         if args.live:
             data = MarketData(http)
             market = await data.verify(market)
@@ -117,13 +151,34 @@ async def main(args):
         instructions = (
             f"Boards: research, pricing. {mode}. {market['question']} {market['url']}"
         )
+        options = {}
+        if args.protocols:
+            config = yaml.safe_load(args.config.read_text())["chat"]
+            endpoint = os.getenv("VLLM_BASE_URL")
+            local = None if endpoint else LocalModels()
+            catalog = ProtocolCatalog(
+                config,
+                endpoint or local.url(PeerRole.model),
+                local=local,
+                model=os.getenv("SPOOL_MODEL", PeerRole.model),
+            )
+            jobs = SwarmJobs(catalog, args.snapshot, live=args.live)
+            stack.push_async_callback(jobs.close)
+            options["jobs"] = jobs
+            names = [
+                k
+                for k, v in catalog.options.items()
+                if not (v.get("disabled") or v.get("unavailable"))
+            ]
+            instructions += f" Swarm protocols: {', '.join(names) or 'none available'}. Default: {catalog.default}."
         async with (
             swarm(
                 args.agents,
-                harness=PolymarketHarness,
+                harness=SwarmHarness if args.protocols else PolymarketHarness,
                 market=market,
                 data=data,
                 boards=["research", "pricing"],
+                **options,
             ) as agents,
             bridge(agents, instructions=instructions),
         ):
@@ -138,6 +193,17 @@ async def main(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--protocols",
+        action="store_true",
+        help="Allow clients to start model-backed swarms using the host's YAML configuration.",
+    )
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=ROOT / "swarm.yaml",
+        help="Trusted host settings for --protocols",
+    )
     parser.add_argument("--agents", nargs="+", default=CLIENTS)
     parser.add_argument("--snapshot", type=Path, default=ROOT / "examples/nvda.json")
     parser.add_argument(

@@ -76,6 +76,8 @@ peer_to_peer:
 
 Use a multiple of eight from 16 to 10,000. The host broadcasts the same request to all peers. Each peer checks market data and shares an initial estimate with seven others. With DMs enabled, each peer also relays evidence across groups and asks a peer a follow-up question. With DMs disabled, peers review the seven board posts directly. The default run uses five model calls per peer, or three with DMs disabled.
 
+**How many boards does one question use?** With the default permissions, one `requests` board carries the question and one `answers` board collects every final answer. Each group of eight also has a research board. A peer reads seven other estimates there and receives one from outside the group by DM. This keeps the number of estimates in its prompt constant as the swarm grows. The 16-peer example has two research boards. The [large batch replay](../media/README.md) had 109,000 peers and 13,625 research boards, plus the same two shared boards.
+
 Both board flags are required for shared research posts. If either is off, peers share estimates by group DM. Disabling reads delivers the request to each inbox. Disabling posts sends final answers to the user privately. The distribution still includes every verified vote. See the [research guide](research.md) for the original experiment.
 
 ## Debate
@@ -152,4 +154,4 @@ If the example market has closed, choose an active stock contract. Poll `GET /ap
 
 ## Extend the protocol
 
-See [SwarmProtocol](../spool/protocols.py) and [DebateProtocol](../spool/debate.py). Implement `settings()` for public controls, `participants(size)` for validation, `run(request)` for scheduling and `results(path, meta)` for replay. Register the class in `PROTOCOLS` in [chat.py](../spool/chat.py). Add progress labels and controls in the [chat client](../web/research.js). Test offline with a recorded snapshot and local model stubs as in [test_debate.py](../tests/test_debate.py).
+See [SwarmProtocol](../spool/protocols.py) and [DebateProtocol](../spool/debate.py). Implement `settings()` for public controls, `participants(size)` for validation, `run(request)` for scheduling and `results(path, meta)` for replay. Register the class in `PROTOCOLS` in [runner.py](../spool/runner.py). Add progress labels and controls in the [chat client](../web/research.js). Test offline with a recorded snapshot and local model stubs as in [test_debate.py](../tests/test_debate.py).

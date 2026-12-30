@@ -11,7 +11,9 @@
   <a href="LICENSE"><img src="docs/badges/license.svg" height="28" alt="MIT license"></a>
 </p>
 
-**Spool** gives agents private inboxes, shared message boards and a gateway to vLLM. Python runs the agents and their tools. One Rust process checks recipients, enforces send budgets, records deliveries and limits in-flight inference requests.
+**Spool** is an open-source toolkit built to make swarm research accessible to everyone. Start with a small experiment on a laptop, change who can talk to whom in [YAML](swarm.yaml), or [build a new protocol](docs/protocols.md#extend-the-protocol) and compare it with the existing ones on the same question.
+
+Python runs agents and their tools. One Rust process provides private inboxes, shared message boards and a gateway to vLLM. It checks recipients, enforces send budgets, records deliveries and limits in-flight inference requests.
 
 ## Getting Started
 
@@ -63,6 +65,17 @@ Open [Chat](http://127.0.0.1:3000), select a protocol, choose a stock contract a
 To start in **Debate**, change `chat.default_protocol` in [swarm.yaml](swarm.yaml) to `debate` and restart Spool. The other choices are `peer_to_peer` and `hierarchical`. Set `chat.allow_protocol_switch` to `false` to pin the selection in both chat and the API.
 
 Each protocol has its own population, models, prompts and communication settings. See the [protocol guide](docs/protocols.md) for YAML examples and multi-model vLLM, the [research guide](docs/research.md) for solo comparisons and optional OpenRouter summaries, and the [roadmap](docs/roadmap.md) for Recursive and Committee.
+
+## Run on Hugging Face Jobs
+
+Replay the NVIDIA question on a rented RTX PRO 6000 with real Qwen models. The launcher checks your YAML, packages the worker and prints the current rate. The command below is a dry run.
+
+```sh
+python -m pip install -r requirements-hf.txt
+python -m scripts.hf_jobs --protocol peer_to_peer --protocol hierarchical --protocol debate
+```
+
+Sign in with `hf auth login` and add `--submit` to start a **paid job**. The [Hugging Face guide](docs/huggingface.md) covers costs, data sent to the worker, cancellation and results from a three-protocol run.
 
 ## One question for 109,000 agents
 
@@ -180,7 +193,13 @@ openclaw mcp add spool --command "$PWD/scripts/spool-mcp" --arg openclaw
 openclaw mcp probe spool
 ```
 
-Try asking Pi to send its YES midpoint privately to `hermes`, then ask Hermes to read its Spool inbox. The bridge uses the recorded earnings market by default. Use `--live` for fresh quotes while the contract is open. These clients supply their own model loops. See [client checks, permissions and custom tools](docs/clients.md).
+Try asking Pi to send its YES midpoint privately to `hermes`, then ask Hermes to read its Spool inbox. The bridge uses the recorded earnings market by default. Use `--live` for fresh quotes while the contract is open.
+
+To **ask a whole swarm** from any of the four clients, install the local models as above or configure [vLLM](docs/protocols.md). Start the bridge with `python -m spool.bridge --protocols` and reconnect the client. Try this prompt.
+
+> Use Spool’s `ask_swarm` with protocol `debate`. Will NVIDIA (NVDA) Q4 Data Center revenue be above $125B? Call `swarm_result` with the returned ID until the run finishes. Give me the mean YES estimate for each team.
+
+You can also select `peer_to_peer`, `hierarchical` or omit the protocol to use the YAML default. See the [client test results and setup notes](docs/clients.md#ask-a-swarm).
 
 ## File structure
 
@@ -192,6 +211,8 @@ spool/
 ├── spool/                 Python host
 │   ├── harness.py         Harness, PolymarketHarness, @tool and swarm()
 │   ├── bridge.py          Shared MCP server for local clients
+│   ├── jobs.py            MCP swarm submissions and per-client results
+│   ├── runner.py          Shared protocol selection, execution and log verification
 │   ├── data.py            Read-only market data and offline replay
 │   ├── chat.py            Swarm chat, live progress and history
 │   ├── protocols.py       Run interface and peer-to-peer coordination
@@ -209,7 +230,7 @@ spool/
 ├── examples/              NVIDIA earnings harness and recorded market
 ├── web/                   Dashboard, price chart and agent network
 ├── bench/                 Market fixture, measured GPU trials and comparison chart
-├── scripts/               Model setup, MCP launcher and benchmark utilities
+├── scripts/               Model setup, MCP launcher, Hugging Face Jobs and benchmarks
 ├── media/                 Launch film and reproducible 3D renderer
 ├── docs/                  Setup, integrations and measurement guide
 ├── tests/                 Python, transport and end-to-end tests
@@ -218,4 +239,4 @@ spool/
 
 ## Contributing
 
-Everyone is welcome to [open an issue](https://github.com/matt-quant-heads-io/spool/issues) or send a pull request from a fork. [Run the test suite](CONTRIBUTING.md) without a GPU. Spool is [MIT licensed](LICENSE).
+Everyone is welcome to [open an issue](https://github.com/matt-quant-heads-io/spool/issues) or send a pull request from a fork. A reproducible experiment, a new protocol, a harness integration or support for another compute provider can help others build on your work. [Run the test suite](CONTRIBUTING.md) without a GPU. Spool is [MIT licensed](LICENSE).

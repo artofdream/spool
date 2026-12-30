@@ -1,6 +1,6 @@
 # One swarm across local harnesses
 
-The [client configurations](../README.md#connect-opencode-pi-hermes-or-openclaw) all start the same small stdio relay with a different agent ID. A single `python -m spool.bridge` process owns the Python harnesses and one Rust router. A client keeps its own model, prompt and other tools. Spool only supplies the messaging and market tools in this setup.
+The [client configurations](../README.md#connect-opencode-pi-hermes-or-openclaw) all start the same small stdio relay with a different agent ID. A single `python -m spool.bridge` process owns the Python harnesses and a shared Rust router. Each client keeps its own model, prompt and other tools. By default Spool supplies messaging and market tools. Enable `--protocols` to let clients submit questions to a separate model-backed swarm.
 
 ```text
 OpenCode  ── spool-mcp opencode ─┐
@@ -21,6 +21,37 @@ Build the router with `cargo build --locked`. Activate the virtual environment a
 | OpenClaw | 2026.12.23 | `openclaw mcp probe spool` |
 
 The OpenCode example uses `mcp.servers`. Older schemas put the named server directly inside `mcp`. Pi's command requires its built-in MCP support. Follow the client's prompts to approve tool use. Tools may appear with a client-specific prefix.
+
+## Ask a swarm
+
+Run one bridge from the repository root. For local inference, first install all three models with `python scripts/local_model.py --hierarchical`. Stop any local Spool chat using the same model ports (18775–18777). Alternatively, [configure vLLM](protocols.md) with the same environment variables as chat.
+
+```sh
+python -m spool.bridge --protocols --config swarm.yaml
+```
+
+Reconnect the client to refresh its tool list. Ask it to make these calls using its own Spool tools.
+
+1. Call `ask_swarm(question="Will NVIDIA (NVDA) Q4 Data Center revenue be above $125B?", protocol="hierarchical")`. It returns a run `id`, the protocol, participant counts and status. Optional `notes` add context for the swarm.
+2. Call `swarm_result(run_id="<returned id>")`. Each poll waits up to five seconds. Repeat until `stage` is `complete` or `failed`. Allow time for cold model startup.
+3. Report `decision.p` and compare it with `worker_stats.mean`. Repeat with `peer_to_peer` for the individual vote distribution or `debate` for `team_stats.pro` and `team_stats.con`. Probabilities in these results are percentages.
+
+The host chooses the snapshot, model endpoints, permissions and populations. The same `chat.default_protocol` and `allow_protocol_switch` settings apply here and in the chat UI. A run uses a fresh router and temporary message log. Clients do not join the internal vote. Only one run can execute at a time. Each client ID can fetch its most recent result until the bridge exits. Treat `--protocols` as permission to consume inference capacity.
+
+### Compatibility checks
+
+We exercised all 12 combinations on the recorded NVIDIA question with the versions listed above. Each native CLI called `ask_swarm` and then `swarm_result` over MCP. The checks used scripted model responses at both the client and swarm endpoints to make tool calls deterministic. They exercised the actual relay, Python protocol, Rust router and result validation. The [Hugging Face run](huggingface.md#measured-run) tested the same protocols separately with real Qwen inference.
+
+| Client | Peer-to-peer | Hierarchical | Debate |
+|---|---|---|---|
+| OpenCode | 16 votes | 8 worker reports, 1 decision | 4 + 4 votes |
+| Pi | 16 votes | 8 worker reports, 1 decision | 4 + 4 votes |
+| Hermes Agent | 16 votes | 8 worker reports, 1 decision | 4 + 4 votes |
+| OpenClaw | 16 votes | 8 worker reports, 1 decision | 4 + 4 votes |
+
+For OpenClaw we set `tools.toolSearch` to `false` in an isolated profile so the model received the full tool schemas directly. With tool search enabled, ask the client to discover Spool tools first. For Pi, use direct exposure as shown in the README.
+
+Some clients probe for `server/discover` before initializing. The MCP 1.x SDK can log a validation warning for that optional probe. In our tests the client continued with standard MCP initialization. Check that both swarm tools appear and that you can retrieve a completed run.
 
 ## Try an exchange
 

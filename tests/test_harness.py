@@ -1,3 +1,4 @@
+import asyncio
 import json
 import shutil
 import tempfile
@@ -120,6 +121,22 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
                     async with bridge(agents, directory):
                         self.fail("Duplicate bridge accepted")
             self.assertFalse(directory.exists())
+
+    async def test_idle_client_does_not_block_shutdown(self):
+        from spool.bridge import bridge
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp) / "mcp"
+            async with asyncio.timeout(5):
+                async with bridge({"reader": Harness("reader", None)}, directory):
+                    reader, writer = await asyncio.open_unix_connection(
+                        directory / "reader.sock"
+                    )
+                    self.addAsyncCleanup(writer.wait_closed)
+                    self.addCleanup(writer.close)
+                    await asyncio.sleep(0)
+                self.assertEqual(await reader.read(), b"")
+                self.assertFalse(directory.exists())
 
     async def test_identity_is_a_safe_filename(self):
         from spool.bridge import bridge
