@@ -15,6 +15,7 @@ from statistics import mean, median
 import httpx
 
 from spool.board import Board
+from spool.compute import BACKENDS
 from spool.data import MarketData, Replay
 from spool.harness import ROOT, Harness, PolymarketHarness, Spool
 from spool.market_task import FOCI, PolymarketTask, evidence, percent, stamp
@@ -222,7 +223,7 @@ class Usage:
 
 
 def llama_schema(kind, choices=()):
-    """The local llama.cpp server accepts JSON schema instead of vLLM regex."""
+    """Describe a vote or report for a server that accepts JSON Schema."""
     score = {"type": "integer", "minimum": 0, "maximum": 100}
     brief = {"type": "string", "minLength": 1, "maxLength": 150}
     prose = {"type": "string", "minLength": 1, "maxLength": 384}
@@ -299,32 +300,34 @@ async def generate(
             "\nFor text, choose exactly one of these labels with no explanation: "
             + json.dumps(choices, ensure_ascii=False)
         )
-    schema = (
-        llama_schema(kind, choices) if bus.backend == "llama" or not pattern else None
-    )
+    body = {
+        "model": model,
+        "temperature": 0.65,
+        "max_tokens": 198 if pattern else 512,
+        "messages": [
+            {"role": "system", "content": common},
+            {"role": "user", "content": task},
+        ],
+    }
+    use_regex = bus.backend == "vllm" and pattern is not None
+    if use_regex:
+        body["structured_outputs"] = {"regex": pattern}
+    elif bus.backend == "vllm":
+        schema = llama_schema(kind, choices)["json_schema"]["schema"]
+        body["structured_outputs"] = {"json": schema}
+    else:
+        body["response_format"] = llama_schema(kind, choices)
+    if bus.backend != "openai":
+        body["chat_template_kwargs"] = {"enable_thinking": False}
+        body["seed"] = seed
     for attempt in range(3):
-        body = {
-            "model": model,
-            "temperature": 0.65,
-            "seed": seed + attempt * 100000,
-            "max_tokens": 198 if pattern else 512,
-            "chat_template_kwargs": {"enable_thinking": False},
-            "structured_outputs": {"regex": pattern}
-            if pattern
-            else {"json": schema["json_schema"]["schema"]},
-            "messages": [
-                {"role": "system", "content": common},
-                {"role": "user", "content": task},
-            ],
-        }
-        if bus.backend == "llama":
-            del body["structured_outputs"]
-            body["response_format"] = schema
+        if attempt and "seed" in body:
+            body = dict(body, seed=seed + attempt * 100000)
         if budget is not None:
             budget.charge(retry=attempt > 0)
         try:
             raw = await bus.request(owner, "chat", body=body)
-            if bus.backend == "llama" or not pattern:
+            if not use_regex:
                 try:
                     result = json.loads(raw)
                 except ValueError:
@@ -359,7 +362,7 @@ async def discuss(
     backend="vllm",
     researchers=None,
 ):
-    if slots < 1 or not url or backend not in ("vllm", "llama"):
+    if slots < 1 or not url or backend not in BACKENDS:
         raise ValueError("Invalid inference configuration")
     if peer is not None and model is not None:
         raise ValueError("Set the model on the peer role or pass model alone.")
@@ -800,7 +803,7 @@ async def main():
     p.add_argument("--seed", type=int, default=102729)
     p.add_argument("--question", default="")
     p.add_argument("--notes", default="")
-    p.add_argument("--backend", choices=("vllm", "llama"), default="vllm")
+    p.add_argument("--backend", choices=BACKENDS, default="vllm")
     args = p.parse_args()
     url = os.environ["VLLM_BASE_URL"]
     args.out.mkdir(exist_ok=False, parents=True)

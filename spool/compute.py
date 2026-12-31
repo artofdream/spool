@@ -9,6 +9,8 @@ from urllib.parse import urlsplit
 
 from .models import LocalModels, model_routes
 
+BACKENDS = ("vllm", "llama", "openai")
+
 
 @dataclass(frozen=True)
 class Inference:
@@ -22,7 +24,7 @@ class Inference:
         if (
             type(self.slots) is not int
             or self.slots < 1
-            or self.backend not in ("llama", "vllm")
+            or self.backend not in BACKENDS
         ):
             raise ValueError("Invalid inference configuration")
         if not self.routes or set(self.routes) != set(models.values()):
@@ -81,13 +83,20 @@ class Local:
             await local.close()
 
 
+def remote_settings():
+    backend = os.getenv("SPOOL_BACKEND", "vllm")
+    if backend not in BACKENDS:
+        backend = "vllm"
+    slots = int(os.getenv("SPOOL_IN_FLIGHT", "3" if backend == "llama" else "128"))
+    return backend, slots
+
+
 def default_compute(models, base_url):
     """Preserve the legacy Python API's explicit URL and environment precedence."""
     endpoint = base_url or os.getenv("VLLM_BASE_URL")
     if not endpoint:
         return Local()
-    backend = "llama" if os.getenv("SPOOL_BACKEND") == "llama" else "vllm"
-    slots = int(os.getenv("SPOOL_IN_FLIGHT", "3" if backend == "llama" else "128"))
+    backend, slots = remote_settings()
     return VLLM(
         endpoint if base_url is not None else model_routes(models, endpoint),
         slots=slots,

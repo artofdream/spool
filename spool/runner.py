@@ -2,11 +2,10 @@
 
 import asyncio
 import json
-import os
 from pathlib import Path
 
 from .committee import CommitteeProtocol
-from .compute import Inference
+from .compute import Inference, remote_settings
 from .data import Replay, Unavailable
 from .debate import DebateProtocol
 from .hierarchical import HierarchicalProtocol
@@ -184,14 +183,12 @@ class ProtocolCatalog:
     ):
         """Run a text task or a captured market and verify the log before returning."""
         if inference is None:
-            llama = self.local is not None or os.getenv("SPOOL_BACKEND") == "llama"
+            backend, slots = ("llama", 3) if self.local else remote_settings()
             inference = Inference(
                 protocol.routes
                 or dict.fromkeys(protocol.models.values(), self.base_url),
-                slots=3
-                if self.local
-                else int(os.getenv("SPOOL_IN_FLIGHT", "3" if llama else "128")),
-                backend="llama" if llama else "vllm",
+                slots=slots,
+                backend=backend,
             )
         inference.validate(protocol.models)
         await protocol.run(
