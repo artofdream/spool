@@ -11,6 +11,7 @@ from .data import Replay
 from .harness import PolymarketHarness, tool
 from .research import capture
 from .runner import parse_input
+from .task import Task
 
 LOG = logging.getLogger(__name__)
 
@@ -25,20 +26,26 @@ class SwarmJobs:
         self.task = None
         self.latest = {}
 
-    def start(self, owner, question, protocol, notes):
+    def start(self, owner, question: str | Task, protocol, notes=""):
         if self.task and not self.task.done():
             raise ValueError("A swarm is already running. Try again after it finishes.")
         selected = self.catalog.select(
             self.catalog.default if protocol is None else protocol
         )
-        question, _, notes, size = parse_input(
-            {"question": question, "notes": notes}, selected
-        )
+        if isinstance(question, Task):
+            question.validate()
+            size = selected.settings()["size"]
+            source = "task"
+        else:
+            question, _, notes, size = parse_input(
+                {"question": question, "notes": notes}, selected
+            )
+            source = "live" if self.live else "replay"
         run = {
             "id": secrets.token_hex(16),
             "protocol": selected.name,
             "stage": "starting",
-            "source": "live" if self.live else "replay",
+            "source": source,
             **selected.participants(size),
         }
         self.latest[owner] = run
@@ -56,15 +63,22 @@ class SwarmJobs:
                 if self.catalog.local:
                     run["stage"] = "loading"
                     await self.catalog.local.ready(protocol.models.values())
-                run["stage"] = "snapshot"
-                path = directory / "snapshot.json"
-                path.write_bytes(self.snapshot.read_bytes())
-                data = Replay(path)
-                if self.live:
-                    data = await capture(path, data.market)
-                result, _ = await self.catalog.execute(
+                if isinstance(question, Task):
+                    data = question
+                    question = data.question.strip()
+                else:
+                    run["stage"] = "snapshot"
+                    path = directory / "snapshot.json"
+                    path.write_bytes(self.snapshot.read_bytes())
+                    data = Replay(path)
+                    if self.live:
+                        data = await capture(path, data.market)
+                result, board = await self.catalog.execute(
                     protocol, size, directory, data, question, notes, progress
                 )
+                if isinstance(data, Task):
+                    answers = dict(sorted(board.answers.items()))
+                    result["answer"] = data.aggregate(answers)
                 run.pop("total", None)
                 run.update(result)
         except Exception:
@@ -107,6 +121,18 @@ class SwarmHarness(PolymarketHarness):
         return self.jobs.start(self._id, question, protocol, notes)
 
     @tool
+    async def investigate(
+        self,
+        question: str,
+        evidence: str | dict | list | None = None,
+        choices: list[str] | None = None,
+        protocol: str | None = None,
+    ):
+        """Ask a non-market question using supplied text or JSON evidence. Optionally restrict answers to labels. Poll swarm_result with the returned id."""
+        task = Task(question, evidence=evidence, choices=choices)
+        return self.jobs.start(self._id, task, protocol)
+
+    @tool
     async def swarm_result(self, run_id: str):
-        """Check your last forecast. Poll with the same run_id until stage is complete or failed. Stats are probabilities of YES in percent."""
+        """Poll your latest run until complete or failed. Investigations return answer; forecast probabilities are YES percentages."""
         return await self.jobs.result(self._id, run_id)

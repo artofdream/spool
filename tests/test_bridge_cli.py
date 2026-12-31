@@ -97,6 +97,7 @@ class BridgeCLITests(unittest.TestCase):
                         "get_order_book",
                         "get_market_price",
                         "ask_swarm",
+                        "investigate",
                         "swarm_result",
                     },
                 )
@@ -143,5 +144,23 @@ class BridgeCLITests(unittest.TestCase):
                         self.assertEqual(result["stats"]["count"], total)
                         self.assertEqual(result["stats"]["mean"], 51)
             foreign = await sessions["pi"].call_tool("swarm_result", {"run_id": key})
+            self.assertTrue(foreign.isError)
+            investigation = await call(
+                sessions["pi"],
+                "investigate",
+                question="Why did checkout fail?",
+                evidence={"connections": "100/100", "DNS": "healthy"},
+                choices=["database limit", "DNS failure"],
+                protocol="debate",
+            )
+            while investigation["stage"] not in {"complete", "failed"}:
+                investigation = await call(
+                    sessions["pi"], "swarm_result", run_id=investigation["id"]
+                )
+            self.assertEqual(investigation["answer"], "database limit")
+            self.assertNotIn("contract", investigation)
+            foreign = await sessions["hermes"].call_tool(
+                "swarm_result", {"run_id": investigation["id"]}
+            )
             self.assertTrue(foreign.isError)
         self.assertFalse((root / "runs/mcp").exists())
