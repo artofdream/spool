@@ -53,9 +53,9 @@ The [bundled snapshot](../examples/nvda.json) should give **49% bid, 53% ask and
 
 After [configuring inference](#ask-a-swarm), stop the first bridge with Ctrl+C and restart it with `python -m spool.bridge --agents codex --protocols`. Reopen Codex to discover the two additional tools. This step lets Codex consume the host's inference capacity.
 
-> Use Spool's ask_swarm once with protocol debate and the question “Will NVIDIA (NVDA) Q4 Data Center revenue be above $125B?” Poll swarm_result with the returned run_id until complete or failed. If complete, compare the two team means and report the vote count. Label the data as recorded.
+> Use Spool's ask_swarm once with protocol debate and the question “Will NVIDIA (NVDA) Q4 Data Center revenue be above $125B?” Poll swarm_result until complete or failed, passing the returned id as run_id. If complete, compare the two team means and report the vote count. Label the data as recorded.
 
-Use the returned `id` as `run_id` and keep the same bridge and client identity while polling. To disconnect, stop the bridge and run `codex mcp remove spool` to remove the registration.
+Keep the same bridge and client identity while polling. To disconnect, stop the bridge and run `codex mcp remove spool` to remove the registration.
 
 We checked Codex CLI 0.145.0 through its app server with the recorded snapshot and scripted model replies. It discovered six tools by default and eight with `--protocols`. All five protocols completed through `ask_swarm` and `swarm_result`. The relay exposes tools only, so warnings about listing MCP resources can appear even when tool calls work.
 
