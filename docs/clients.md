@@ -22,6 +22,43 @@ Build the router with `cargo build --locked`. Activate the virtual environment a
 
 The OpenCode example uses `mcp.servers`. Older schemas put the named server directly inside `mcp`. Pi's command requires its built-in MCP support. Follow the client's prompts to approve tool use. Tools may appear with a client-specific prefix.
 
+## Connect Codex
+
+Start with the [local build](../README.md#getting-started) and activate the virtual environment. From the checkout, start a bridge for Codex in one terminal.
+
+```sh
+python -m pip install -r requirements-mcp.txt
+python -m spool.bridge --agents codex
+```
+
+Wait for `Ready for codex`. In a second terminal in the same checkout, [register the stdio relay with Codex](https://developers.openai.com/codex/mcp/).
+
+```sh
+codex mcp add spool -- "$PWD/scripts/spool-mcp" codex
+codex mcp get spool
+codex
+```
+
+Registration persists in your Codex configuration. The last argument selects the socket. It must match an ID on the running bridge. To share the bridge with other clients, include all their IDs in the same command, for example `--agents codex pi`.
+
+### Check the recorded market
+
+`codex mcp get spool` checks the saved command. In the Codex CLI, use `/mcp` to check discovery, then try this prompt.
+
+> Use Spool's get_market_price tool once. Show the recorded YES bid, ask and midpoint as percentages. Don't fetch live data.
+
+The [bundled snapshot](../examples/nvda.json) should give **49% bid, 53% ask and 51% midpoint**. Spool needs no model or GPU for this check. Normal Codex usage still applies. If discovery fails, check that the relay path is absolute and the bridge is running in the same checkout, then reopen Codex.
+
+### Run a protocol
+
+After [configuring inference](#ask-a-swarm), stop the first bridge with Ctrl+C and restart it with `python -m spool.bridge --agents codex --protocols`. Reopen Codex to discover the two additional tools. This step lets Codex consume the host's inference capacity.
+
+> Use Spool's ask_swarm once with protocol debate and the question “Will NVIDIA (NVDA) Q4 Data Center revenue be above $125B?” Poll swarm_result with the returned run_id until complete or failed. If complete, compare the two team means and report the vote count. Label the data as recorded.
+
+Use the returned `id` as `run_id` and keep the same bridge and client identity while polling. To disconnect, stop the bridge and run `codex mcp remove spool` to remove the registration.
+
+We checked Codex CLI 0.145.0 through its app server with the recorded snapshot and scripted model replies. It discovered six tools by default and eight with `--protocols`. All five protocols completed through `ask_swarm` and `swarm_result`. The relay exposes tools only, so warnings about listing MCP resources can appear even when tool calls work.
+
 ## Ask a swarm
 
 Run one bridge from the repository root. For local inference, first install all three models with `python scripts/local_model.py --hierarchical`. Stop any local Spool chat using the same model ports (18775–18777). Alternatively, [configure vLLM](protocols.md) with the same environment variables as chat.

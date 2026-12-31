@@ -9,7 +9,7 @@
 - [x] Bring your own question, evidence, tools and evaluator. [Task guide](#write-your-own-task)
 - [x] Compare Peer-to-peer, Hierarchical, Debate, Recursive and Committee. [Protocols](#supported-protocols)
 - [x] Control who can send messages and read shared boards. [Permissions](docs/protocols.md#configure-communication)
-- [x] Connect OpenCode, Pi, Hermes or OpenClaw over MCP. [Client setup](#connect-opencode-pi-hermes-or-openclaw)
+- [x] Connect [Codex](docs/clients.md#connect-codex), OpenCode, Pi, Hermes or OpenClaw over MCP. [Client setup](#connect-opencode-pi-hermes-or-openclaw)
 - [x] Run locally, on Vast.ai or on Hugging Face Jobs. [Compute options](#local-or-remote-gpu)
 - [x] Ask a swarm about a live Polymarket contract and inspect the votes. [Chat](#chat-with-a-swarm)
 - [x] Run 109,000 agents on one machine with eight H200s. [Results](#one-question-for-109000-agents)
@@ -272,6 +272,8 @@ python -m spool.bridge --protocols
 ```
 
 The default bridge replays a [recorded market](examples/nvda.json). Add `--live` for fresh data while the contract is open. Omit `--protocols` to use only the messaging and market tools.
+
+For **Codex**, [start the bridge with a Codex identity](docs/clients.md#connect-codex). The default list of clients does not include `codex`.
 
 <details>
 <summary>Configure OpenCode, Pi, Hermes Agent or OpenClaw</summary>
