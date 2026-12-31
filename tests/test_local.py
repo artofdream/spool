@@ -60,6 +60,9 @@ class LocalTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((explicit.slots, explicit.backend), (7, "llama"))
             os.environ["SPOOL_CON_URL"] = other
             self.assertEqual(default_compute(models, None).base_url, {MEDIUM: other})
+            os.environ["SPOOL_PRO_BACKEND"] = "openai"
+            with self.assertRaisesRegex(ValueError, "consistent BACKEND"):
+                default_compute(models, None)
 
     async def test_missing_weights_fail_before_launch(self):
         local = LocalModels()

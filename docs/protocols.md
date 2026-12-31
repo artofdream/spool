@@ -171,6 +171,8 @@ python -m spool
 
 `VLLM_BASE_URL` handles any role without an override. For a dedicated peer endpoint set `SPOOL_PEER_URL`. For different models on the two Debate teams set `SPOOL_PRO_URL` and `SPOOL_CON_URL`. Recursive accepts `SPOOL_LEAD_URL` and `SPOOL_SPECIALIST_URL`. Committee accepts `SPOOL_MEMBER_URL`, `SPOOL_DELEGATE_URL` and `SPOOL_JUDGE_URL`. When two roles use the same model within a protocol, give them the same endpoint pool. A single gateway serving every model needs only `VLLM_BASE_URL`. In older YAML files without a peer model ID, chat uses `SPOOL_MODEL` or Qwen3.5-2B.
 
+To mix request formats in Chat or the MCP bridge, set `SPOOL_BACKEND` for the default and override it by role, just like the URLs. For example, set `SPOOL_BACKEND=vllm` and `SPOOL_ORCHESTRATOR_BACKEND=openai` when only the orchestrator's server needs standard JSON Schema. Roles sharing a model ID must use the same backend (`vllm`, `llama` or `openai`) and endpoint pool.
+
 Set a comma-separated list for replicas of the same model. Each agent stays on one replica. The concurrency limit is shared by calls to the same URL. Only use trusted endpoints because they receive the configured `VLLM_API_KEY`, if present. Never commit credentials.
 
 ## Use the chat API

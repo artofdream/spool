@@ -173,6 +173,8 @@ swarm = Swarm(
 
 The model map uses **role names**. The route map uses **model IDs**. Workers and managers share the 2B pool above. The Rust gateway applies the in-flight limit to each replica and enforces the assigned model for each role.
 
+To mix servers, pass `backend={"Qwen/Qwen3.5-9B": "openai", "Qwen/Qwen3.5-2B": "vllm"}` to `VLLM` above. Use one entry per distinct model ID, not per role. All replicas of a model must accept the same request format. A single string still selects one format for the whole run.
+
 | Compute setting | What runs |
 | --- | --- |
 | Omitted | Existing `base_url`, environment or local CPU setup from step 1 |

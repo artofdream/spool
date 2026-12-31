@@ -9,7 +9,7 @@ from .compute import Inference, remote_settings
 from .data import Replay, Unavailable
 from .debate import DebateProtocol
 from .hierarchical import HierarchicalProtocol
-from .models import model_routes
+from .models import model_settings
 from .protocols import PeerToPeerProtocol, Run, SwarmProtocol
 from .recursive import RecursiveProtocol
 from .relay import RelayProtocol
@@ -151,7 +151,7 @@ class ProtocolCatalog:
                 # Python runs acquire their compute only after validating the task.
                 continue
             elif use_role_urls:
-                protocol.routes = model_routes(protocol.models, base_url)
+                protocol.routes = model_settings(protocol.models, "URL", base_url)
             else:
                 protocol.routes = dict.fromkeys(protocol.models.values(), base_url)
 
@@ -183,7 +183,9 @@ class ProtocolCatalog:
     ):
         """Run a text task or a captured market and verify the log before returning."""
         if inference is None:
-            backend, slots = ("llama", 3) if self.local else remote_settings()
+            backend, slots = (
+                ("llama", 3) if self.local else remote_settings(protocol.models)
+            )
             inference = Inference(
                 protocol.routes
                 or dict.fromkeys(protocol.models.values(), self.base_url),
@@ -191,6 +193,7 @@ class ProtocolCatalog:
                 backend=backend,
             )
         inference.validate(protocol.models)
+        backend = inference.backend
         await protocol.run(
             Run(
                 data=data,
@@ -203,7 +206,7 @@ class ProtocolCatalog:
                 researchers=researchers,
                 progress=progress,
                 slots=inference.slots,
-                backend=inference.backend,
+                backend=backend.copy() if isinstance(backend, dict) else backend,
                 seed=seed,
             )
         )

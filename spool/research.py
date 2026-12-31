@@ -15,7 +15,7 @@ from statistics import mean, median
 import httpx
 
 from spool.board import Board
-from spool.compute import BACKENDS
+from spool.compute import BACKENDS, backend_for
 from spool.data import MarketData, Replay
 from spool.harness import ROOT, Harness, PolymarketHarness, Spool
 from spool.market_task import FOCI, PolymarketTask, evidence, percent, stamp
@@ -309,15 +309,16 @@ async def generate(
             {"role": "user", "content": task},
         ],
     }
-    use_regex = bus.backend == "vllm" and pattern is not None
+    backend = backend_for(bus.backend, model)
+    use_regex = backend == "vllm" and pattern is not None
     if use_regex:
         body["structured_outputs"] = {"regex": pattern}
-    elif bus.backend == "vllm":
+    elif backend == "vllm":
         schema = llama_schema(kind, choices)["json_schema"]["schema"]
         body["structured_outputs"] = {"json": schema}
     else:
         body["response_format"] = llama_schema(kind, choices)
-    if bus.backend != "openai":
+    if backend != "openai":
         body["chat_template_kwargs"] = {"enable_thinking": False}
         body["seed"] = seed
     for attempt in range(3):

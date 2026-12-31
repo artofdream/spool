@@ -192,6 +192,46 @@ class CompositionTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertTrue(all("structured_outputs" in body for _, body in self.calls))
 
+    async def test_lead_and_specialist_use_different_request_formats(self):
+        lead = await self.endpoint("lead")
+        routes = {"planner": lead, "worker": self.url}
+        backends = {"planner": "openai", "worker": "vllm"}
+        result = await Swarm(
+            protocol=Recursive(uncertainty_threshold=0),
+            agents=2,
+            model={"lead": "planner", "specialist": "worker"},
+            compute=VLLM(routes, backend=backends),
+        ).run(ResearchTask())
+        self.assertTrue(result.evaluation)
+        self.assertEqual(
+            [label for label, _ in self.calls], ["lead", "default", "lead"]
+        )
+        for label, body in self.calls:
+            self.assertEqual("response_format" in body, label == "lead")
+            self.assertEqual("structured_outputs" in body, label == "default")
+            self.assertEqual("seed" in body, label == "default")
+
+    async def test_peer_backend_override_applies_to_the_shared_model(self):
+        with patch.dict(os.environ, SPOOL_BACKEND="vllm", SPOOL_PEER_BACKEND="llama"):
+            result = await Swarm(
+                protocol=PeerToPeer(), base_url=self.url
+            ).run(ResearchTask())
+        self.assertTrue(result.evaluation)
+        self.assertTrue(all("response_format" in body for _, body in self.calls))
+
+    async def test_invalid_backend_maps_fail_before_inference(self):
+        for mapping in ({}, {"m": "other"}, {"m": "llama", "extra": "vllm"}):
+            with (
+                self.subTest(mapping=mapping),
+                self.assertRaisesRegex(ValueError, "backend"),
+            ):
+                await Swarm(
+                    protocol=PeerToPeer(),
+                    model="m",
+                    compute=VLLM(self.url, backend=mapping),
+                ).run(ResearchTask())
+        self.assertFalse(self.calls)
+
     async def test_swapping_harnesses_is_run_local(self):
         class Other(ServiceLogs):
             @tool
