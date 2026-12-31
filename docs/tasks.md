@@ -1,6 +1,6 @@
 # Bring your own problem
 
-A **task** defines the question, evidence, tools and grading rule. A **protocol** decides who investigates, who can exchange messages and whose answers count. You can change either independently.
+A **task** defines the question, evidence and grading rule. A **harness** supplies tools to each researcher. A **protocol** decides who investigates, who can exchange messages and whose answers count. **Swarm** combines these choices, sets the population and selects models. A **compute** connector supplies the inference servers for a run.
 
 See [three tasks run with real models](task-runs.md) for example answers, two failed grades and the cost of testing all five protocols.
 
@@ -104,9 +104,106 @@ Each two-member group sees one database reading and one application reading. Exp
 
 A task instance is shared by concurrent researchers. Keep per-agent data in local variables. Tools run with your Python process's permissions. Treat assignments and messages as untrusted input, and keep sensitive values out of model inputs and logs.
 
+## Choose a harness and compute
+
+Use a task method for a one-off tool. For tools you want to reuse across problems, put them on a `Harness` subclass. Each researcher gets its own instance with a host-assigned `self.agent_id`. Managers, delegates and judges only get the communication tools their roles need.
+
+This example uses the [checkout task and log reader](../examples/compose.py) and the local 2B model.
+
+```python
+import asyncio
+
+from examples.compose import Investigation, ServiceLogs
+from spool import Debate, Local, Swarm
+
+swarm = Swarm(
+    agents=2,
+    protocol=Debate(rounds=1),
+    harness=ServiceLogs,
+    model="Qwen/Qwen3.5-2B",
+    compute=Local(),
+)
+result = asyncio.run(swarm.run(Investigation()))
+print(result.answers, result.evaluation)
+```
+
+To compare evidence sources, pass a different harness with an async `@tool` named `read_log`. The task declares `required_tools = ("read_log",)`. Spool checks for missing tools, duplicate names and attempts to replace messaging tools before acquiring compute. An override of `observe` can choose from both task and harness tools. It cannot call `send_message`, read inboxes or recruit agents.
+
+To share an input across researchers, implement `for_task` on the harness. It runs once per swarm run. Return a constructor that accepts `(agent_id, bus, observe=...)`. For example, this harness binds a shared log excerpt and keeps the caller's identity local to each instance.
+
+```python
+from functools import partial
+from spool import Harness, tool
+
+class ArchivedLogs(Harness):
+    @classmethod
+    def for_task(cls, task):
+        return partial(cls, excerpt=task.evidence["log"])
+
+    def __init__(self, agent_id, bus, *, excerpt, observe=None):
+        super().__init__(agent_id, bus, observe)
+        self.excerpt = excerpt
+
+    @tool
+    async def read_log(self):
+        return self.excerpt
+```
+
+Use this with `Investigation(evidence={"log": "Postgres refused connection 101."})`. All task evidence is visible to models. Keep credentials in host code. The built-in `PolymarketHarness` uses the same hook to share a captured order book.
+
+### Model selection and routing
+
+Omit `model` to use the YAML assignments. A single string sets every role to that model. A mapping changes only the named roles. For example, this keeps the orchestrator and managers at their configured sizes while changing the worker model.
+
+```python
+from spool import Hierarchical, Swarm, VLLM
+
+swarm = Swarm(
+    protocol=Hierarchical(managers=2),
+    agents=8,
+    model={"worker": "Qwen/Qwen3.5-2B"},
+    compute=VLLM({
+        "Qwen/Qwen3.5-9B": "http://127.0.0.1:18400/v1",
+        "Qwen/Qwen3.5-2B": "http://127.0.0.1:18401/v1,http://127.0.0.1:18402/v1",
+    }, slots=128),
+)
+```
+
+The model map uses **role names**. The route map uses **model IDs**. Workers and managers share the 2B pool above. The Rust gateway applies the in-flight limit to each replica and enforces the assigned model for each role.
+
+| Compute setting | What runs |
+| --- | --- |
+| Omitted | Existing `base_url`, environment or local CPU setup from step 1 |
+| `Local()` | Private llama.cpp servers for the selected local weights |
+| `VLLM(url)` | An existing OpenAI-compatible endpoint or comma-separated pool. For llama.cpp pass `backend="llama"` |
+| `Vast(gpu="H200", count=8, slots=512)` | Eight host-local vLLM replicas per model on an [allocated machine](research.md#replay-the-109000-peer-experiment) |
+| `HuggingFace(gpu="RTX PRO 6000")` | Host-local vLLM inside a [Hugging Face Job](huggingface.md), with 32 slots per replica by default |
+
+Use either `base_url` or `compute`. Explicit compute owns endpoint selection. The GPU connectors check visible devices, use the three supported Qwen weights, bind only to loopback and stop their processes when the run ends. They require an existing Linux GPU environment with vLLM. They never book or release a machine. The Hugging Face submission command still requires `--submit` for a paid job. For other weights, serve them separately and use `VLLM`.
+
+### Write a compute connector
+
+Implement `connect(models)` as an async context manager. It receives a copy of the role assignments. Yield one `Inference` with exactly one endpoint pool per distinct model. For example, this connector reads an existing pool from a host environment variable.
+
+```python
+import os
+from contextlib import asynccontextmanager
+from spool import Inference
+
+class MyCluster:
+    @asynccontextmanager
+    async def connect(self, models):
+        url = os.environ["MY_CLUSTER_URL"]
+        yield Inference(routes=dict.fromkeys(models.values(), url), slots=64)
+```
+
+Pass `compute=MyCluster()` to `Swarm`. If your connector starts servers, put cleanup in a `finally` block around startup and `yield`. The context exits after log verification and before evaluation. Use only trusted endpoints. Every model request includes its prompt and may include the configured inference API key.
+
 ## 4. Choose who answers
 
 `Swarm()` uses the `chat` section of [swarm.yaml](../swarm.yaml). Pass `config="my_swarm.yaml"` to use a copy. The same role models, instructions, communication permissions and protocol lock apply as in [Chat](protocols.md). Omitting `agents` uses the selected protocol's default.
+
+Use a name such as `protocol="debate"` or import a selector from `spool`. Python selectors override only the options you supply for that run. Try `PeerToPeer(direct_messages=False)`, `Hierarchical(managers=2)`, `Debate(rounds=2)`, `Recursive(uncertainty_threshold=70)` or `Committee(groups=3)`. The [tutorial protocol](protocols.md#extend-the-protocol) uses `Relay()` with `config="examples/relay.yaml"`. The YAML protocol lock and population limits still apply.
 
 | Protocol | What `agents` controls | Who calls task tools | Final voters |
 | --- | --- | --- | --- |

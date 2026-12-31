@@ -5,7 +5,7 @@ import json
 import os
 import time
 from contextlib import asynccontextmanager, nullcontext
-from functools import cached_property
+from functools import cache, cached_property, partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -109,16 +109,25 @@ def tool(method):
     return method
 
 
+@cache
+def tool_names(cls):
+    """Inspect a class once, even when binding hundreds of thousands of agents."""
+    return tuple(
+        name for name in dir(cls) if getattr(getattr(cls, name), "is_tool", False)
+    )
+
+
 def decorated_tools(obj):
-    return {
-        name: getattr(obj, name)
-        for name in dir(type(obj))
-        if getattr(getattr(type(obj), name), "is_tool", False)
-    }
+    return {name: getattr(obj, name) for name in tool_names(type(obj))}
 
 
 class Harness:
     """One host-assigned agent identity. The caller cannot supply a sender or inbox owner."""
+
+    @classmethod
+    def for_task(cls, task):
+        """Return a constructor for this run. Bind shared data here, never an ID."""
+        return cls
 
     def __init__(self, agent_id, bus, observe=None):
         self._id = agent_id
@@ -200,6 +209,13 @@ class Harness:
 
 class PolymarketHarness(Harness):
     """Bindings for one binary stock contract chosen by the run host."""
+
+    @classmethod
+    def for_task(cls, task):
+        data = getattr(task, "data", None)
+        if not hasattr(data, "market"):
+            raise TypeError("PolymarketHarness needs a task with a market snapshot.")
+        return partial(cls, market=data.market, data=data)
 
     def __init__(self, agent_id, bus, market, data, observe=None):
         super().__init__(agent_id, bus, observe)

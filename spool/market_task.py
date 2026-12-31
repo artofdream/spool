@@ -59,6 +59,8 @@ class PolymarketTask(Task):
     """A binary market on a recorded snapshot. Answers are YES percentages."""
 
     focuses = tuple(FOCI)
+    default_harness = PolymarketHarness
+    required_tools = ("get_market_price", "get_order_book", "get_price_history")
 
     def __init__(self, snapshot, *, question=None):
         self.data = snapshot if isinstance(snapshot, Replay) else Replay(Path(snapshot))
@@ -66,9 +68,6 @@ class PolymarketTask(Task):
 
     def aggregate(self, answers):
         return mean(answers.values())
-
-    def researcher(self, key, bus, observe):
-        return PolymarketHarness(key, bus, self.data.market, self.data, observe)
 
     async def observation(self, harness, index, assignment):
         focus = index % len(FOCI)

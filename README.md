@@ -11,7 +11,7 @@
   <a href="LICENSE"><img src="docs/badges/license.svg" height="28" alt="MIT license"></a>
 </p>
 
-**Spool** is an open-source toolkit for running and studying AI agent swarms. Give the swarm a question, evidence and tools in Python. Choose how agents communicate in YAML. Spool routes messages and model calls through Rust, verifies the final answers and hands the result to your evaluator.
+**Spool** is an open-source toolkit for running and studying AI agent swarms. Give the swarm a question, evidence and tools in Python. Choose how agents communicate in Python or YAML. Spool routes messages and model calls through Rust, verifies the final answers and hands the result to your evaluator.
 
 [Write your own task](#write-your-own-task) · [Compare protocols](#supported-protocols) · [Try the Polymarket UI](#chat-with-a-swarm) · [Connect an existing harness](#connect-opencode-pi-hermes-or-openclaw)
 
@@ -47,23 +47,27 @@ Save this as `my_task.py` in the repository root. After setting up a model, run 
 ```python
 import asyncio
 
-from spool import Swarm, Task, tool
+from spool import Harness, Recursive, Swarm, Task, tool
+
+
+class ServiceLogs(Harness):
+    @tool
+    async def read_log(self):
+        return "DNS and TLS passed. Database connections in use: 100/100. New connections rejected."
 
 
 class ResearchTask(Task):
     question = "What is the most likely cause of the checkout failure?"
     choices = ("database limit", "DNS failure", "expired certificate")
     evidence = "Checkout scaled from 4 to 12 replicas just before errors began."
-
-    @tool
-    async def read_log(self):
-        return "DNS and TLS passed. Database connections in use: 100/100. New connections rejected."
+    required_tools = ("read_log",)
 
     async def evaluate(self, answer):
         return answer == "database limit"
 
 
-result = asyncio.run(Swarm(protocol="recursive", agents=3).run(ResearchTask()))
+swarm = Swarm(agents=3, protocol=Recursive(), harness=ServiceLogs)
+result = asyncio.run(swarm.run(ResearchTask()))
 print(result.answer)
 print(result.evaluation)
 print(result.details["tools"])
@@ -71,7 +75,24 @@ print(result.details["tools"])
 
 Each researcher calls `read_log` once. Agents can discuss their reasoning freely. The final answer must match one of the `choices`. Only the host calls `evaluate`, after checking the final message and its sender. Omit `choices` for free text or start with just `Task("Why did checkout fail?", evidence=logs)`.
 
-Change `protocol="recursive", agents=3` to `protocol="committee"` to give the same problem to three independent groups and a judge. The [task guide](docs/tasks.md) covers tools with arguments, per-agent evidence, scoring multiple answers and saving a run.
+Try the [runnable example](examples/compose.py) twice to compare Debate and Recursive on the same evidence. Both commands use scripted model replies.
+
+```sh
+python -m examples.compose --offline
+python -m examples.compose --offline --recursive
+```
+
+### What can I change?
+
+| To change | Use | Example |
+| --- | --- | --- |
+| The question, evidence or grading rule | `Task` | `ResearchTask()` |
+| The tools a researcher can call | `Harness` | `harness=ServiceLogs` |
+| Who talks to whom and who decides | Protocol | `protocol=Debate(rounds=2)` |
+| Population, model assignments and seed | `Swarm` | `agents=16, model="Qwen/Qwen3-0.6B"` |
+| Where inference runs | Compute | `compute=Local()` or `compute=VLLM("http://localhost:8000/v1")` |
+
+Omitted settings come from [swarm.yaml](swarm.yaml) and your model environment. Existing calls with protocol names, `base_url=` and task-defined `@tool` methods still work. See the [task guide](docs/tasks.md#choose-a-harness-and-compute) for role-specific models, shared data and a custom compute connector.
 
 ## Supported protocols
 
@@ -207,7 +228,7 @@ python -m pip install -r requirements-hf.txt
 python -m scripts.hf_jobs --protocol recursive --protocol committee
 ```
 
-Sign in with `hf auth login` and add `--submit` to start a **paid job**. The [Hugging Face guide](docs/huggingface.md) covers costs, data sent to the worker, cancellation and results from a three-protocol run.
+Sign in with `hf auth login` and add `--submit` to start a **paid job**. The [Hugging Face guide](docs/huggingface.md) covers costs, data sent to the worker, cancellation and results from all five protocols.
 
 ## One question for 109,000 agents
 
@@ -229,7 +250,13 @@ Point `VLLM_BASE_URL` at a Qwen3-0.6B server and try the [Python example](exampl
 python -m examples.nvda --agents 16
 ```
 
-For the full run, follow the [eight-GPU instructions](docs/research.md#replay-the-109000-peer-experiment) or use the [109,000-agent YAML](examples/nvda-109k.yaml) with an existing replica pool. Peer-to-peer has no built-in upper limit. Hosts can set `chat.peer_to_peer.max_agents` to control the size of a run.
+On an **already allocated** eight-H200 Vast host, the [same example](examples/nvda.py) can start and stop all eight vLLM replicas for you. See the [host setup and replay checks](docs/research.md#replay-the-109000-peer-experiment). Allocation and billing stay under your control.
+
+```sh
+SPOOL_BIN="$PWD/target/release/spool" python -m examples.nvda --agents 109000 --vast-h200s 8 --output runs/nvda-109k
+```
+
+You can also use the [109,000-agent YAML](examples/nvda-109k.yaml) with an existing replica pool. Peer-to-peer has no built-in upper limit. Hosts can set `chat.peer_to_peer.max_agents` to control the size of a run.
 
 ## How many agents can run in one swarm?
 
@@ -249,7 +276,7 @@ Each agent made two bounded model calls, posted to a board, sent one private mes
 
 ## Extend a harness
 
-Use a [Task](docs/tasks.md) when Spool should run the agent loop. For full control of the loop, subclass `Harness` for messaging alone or `PolymarketHarness` for the three read-only market tools. Decorate async methods with `@tool` to expose them. The host assigns each identity and passes shared dependencies once.
+Pass a `Harness` subclass to [Swarm](#write-your-own-task) to give researchers reusable tools. To control the agent loop yourself, use the lower-level `swarm()` context manager below. Subclass `PolymarketHarness` for the three read-only market tools. The host assigns each identity and passes shared dependencies once.
 
 ```python
 import asyncio
@@ -354,6 +381,9 @@ spool/
 │   └── protocol.rs        Inboxes, boards, delivery checks and append-only log
 ├── spool/                 Python host
 │   ├── api.py             Swarm.run() and TaskResult
+│   ├── config.py          Python protocol options and role model overrides
+│   ├── compute.py         Inference routes, local models and existing servers
+│   ├── gpu.py             GPU inventory and vLLM for Vast and Hugging Face
 │   ├── task.py            Task, shared evidence and researcher tools
 │   ├── market_task.py     PolymarketTask and market observations
 │   ├── harness.py         Harness, PolymarketHarness, @tool and swarm()

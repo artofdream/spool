@@ -1,7 +1,7 @@
 """High-level Python entry point for a complete, verified task run."""
 
 import json
-import os
+from collections.abc import Mapping
 from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,11 +10,11 @@ from tempfile import TemporaryDirectory
 import yaml
 
 from .board import Board
-from .harness import ROOT
+from .compute import Compute, default_compute
+from .config import Protocol, configure
+from .harness import ROOT, Harness
 from .market_task import PolymarketTask
-from .models import LocalModels
-from .roles import PeerRole
-from .task import Task
+from .task import ResearchTools, Task
 
 
 @dataclass(frozen=True)
@@ -37,12 +37,20 @@ class Swarm:
     def __init__(
         self,
         *,
-        protocol=None,
-        agents=None,
+        protocol: Protocol | str | None = None,
+        agents: int | None = None,
+        model: str | Mapping[str, str] | None = None,
+        harness: type[Harness] | None = None,
+        compute: Compute | None = None,
         config=ROOT / "swarm.yaml",
         base_url=None,
         seed=102729,
     ):
+        if compute is not None and base_url is not None:
+            raise ValueError("Choose compute or base_url, never both.")
+        self.compute = compute
+        self.harness = harness
+        self.model = model
         self.protocol = protocol
         self.agents = agents
         self.config = Path(config)
@@ -56,20 +64,20 @@ class Swarm:
         if not isinstance(task, Task):
             raise TypeError("Pass a Task instance to Swarm.run()")
         task.validate()
-        settings = yaml.safe_load(self.config.read_text())["chat"]
-        endpoint = self.base_url or os.getenv("VLLM_BASE_URL")
-        local = None if endpoint else LocalModels(private_ports=True)
-        catalog = ProtocolCatalog(
-            settings,
-            endpoint or local.url(PeerRole.model),
-            local=local,
-            use_role_urls=self.base_url is None,
+        researchers = ResearchTools(task, self.harness)
+        name, settings = configure(
+            yaml.safe_load(self.config.read_text())["chat"],
+            self.protocol,
+            self.agents,
+            self.model,
         )
-        protocol = catalog.select(
-            catalog.default if self.protocol is None else self.protocol
-        )
+        catalog = ProtocolCatalog(settings)
+        protocol = catalog.select(name)
         size = protocol.settings()["size"] if self.agents is None else self.agents
         protocol.participants(size)
+        compute = self.compute
+        if compute is None:
+            compute = default_compute(protocol.models, self.base_url)
         with (
             TemporaryDirectory() if output is None else nullcontext(output) as directory
         ):
@@ -78,9 +86,7 @@ class Swarm:
                 path.mkdir(mode=0o700, parents=True)
             if isinstance(task, PolymarketTask):
                 (path / "snapshot.json").write_bytes(task.data.path.read_bytes())
-            try:
-                if local:
-                    await local.ready(protocol.models.values())
+            async with compute.connect(dict(protocol.models)) as inference:
                 details, board = await catalog.execute(
                     protocol,
                     size,
@@ -90,10 +96,9 @@ class Swarm:
                     "",
                     progress if progress is not None else lambda *_: None,
                     seed=self.seed,
+                    inference=inference,
+                    researchers=researchers,
                 )
-            finally:
-                if local:
-                    await local.close()
             answer = task.aggregate(dict(sorted(board.answers.items())))
             evaluation = await task.evaluate(answer)
             if output is not None:

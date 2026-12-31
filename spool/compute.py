@@ -1,0 +1,95 @@
+"""Run-scoped inference. Compute owns model processes, never agents or messages."""
+
+import os
+from collections.abc import Mapping
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from dataclasses import dataclass
+from typing import Protocol
+from urllib.parse import urlsplit
+
+from .models import LocalModels, model_routes
+
+
+@dataclass(frozen=True)
+class Inference:
+    """One endpoint pool per distinct model. Slots apply to each replica."""
+
+    routes: Mapping[str, str]
+    slots: int = 128
+    backend: str = "vllm"
+
+    def validate(self, models):
+        if (
+            type(self.slots) is not int
+            or self.slots < 1
+            or self.backend not in ("llama", "vllm")
+        ):
+            raise ValueError("Invalid inference configuration")
+        if not self.routes or set(self.routes) != set(models.values()):
+            raise ValueError("Provide exactly one endpoint pool per requested model.")
+        for pool in self.routes.values():
+            if not isinstance(pool, str):
+                raise TypeError("Use comma-separated URLs for each endpoint pool.")
+            for url in pool.split(","):
+                parts = urlsplit(url.strip())
+                if parts.scheme not in ("http", "https") or not parts.hostname:
+                    raise ValueError("Expected an HTTP(S) inference endpoint.")
+
+
+class Compute(Protocol):
+    """Connect or start the selected models and release owned resources on exit."""
+
+    def connect(
+        self, models: Mapping[str, str]
+    ) -> AbstractAsyncContextManager[Inference]:
+        """Receive role-to-model assignments. Yield model-to-pool routes."""
+        ...
+
+
+@dataclass(frozen=True)
+class VLLM:
+    """Use an existing OpenAI-compatible server or independent model pools."""
+
+    base_url: str | Mapping[str, str]
+    slots: int = 128
+    backend: str = "vllm"
+
+    @asynccontextmanager
+    async def connect(self, models):
+        routes = (
+            dict.fromkeys(models.values(), self.base_url)
+            if isinstance(self.base_url, str)
+            else dict(self.base_url)
+        )
+        yield Inference(routes, self.slots, self.backend)
+
+
+class Local:
+    """Run private llama.cpp processes for the selected weights only."""
+
+    @asynccontextmanager
+    async def connect(self, models):
+        local = LocalModels(private_ports=True)
+        try:
+            await local.ready(models.values())
+            yield Inference(
+                {model: local.url(model) for model in models.values()},
+                slots=3,
+                backend="llama",
+            )
+        finally:
+            await local.close()
+
+
+def default_compute(models, base_url):
+    """Preserve the legacy Python API's explicit URL and environment precedence."""
+    endpoint = base_url or os.getenv("VLLM_BASE_URL")
+    if not endpoint:
+        return Local()
+    backend = "llama" if os.getenv("SPOOL_BACKEND") == "llama" else "vllm"
+    slots = int(os.getenv("SPOOL_IN_FLIGHT", "3" if backend == "llama" else "128"))
+    return VLLM(
+        endpoint if base_url is not None else model_routes(models, endpoint),
+        slots=slots,
+        backend=backend,
+    )

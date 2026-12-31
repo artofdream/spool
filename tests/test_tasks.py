@@ -252,7 +252,7 @@ class TaskTests(unittest.IsolatedAsyncioTestCase):
         task.evaluate = AsyncMock()
         with (
             patch.dict(os.environ, VLLM_BASE_URL=""),
-            patch("spool.api.LocalModels") as models,
+            patch("spool.compute.LocalModels") as models,
         ):
             local = models.return_value
             local.available.return_value = True

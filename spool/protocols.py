@@ -17,7 +17,7 @@ from .harness import Harness, Spool
 from .market_task import PolymarketTask
 from .research import SIZE, Usage, discuss, generate
 from .roles import PeerRole, Role
-from .task import Task
+from .task import ResearchTools, Task
 
 
 @dataclass(frozen=True)
@@ -32,6 +32,8 @@ class Run:
     backend: str
     progress: Callable[[str, int, int], None]
     seed: int = 102729
+    researchers: ResearchTools | None = None
+    routes: dict[str, str] | None = None
 
     @cached_property
     def task(self):
@@ -74,15 +76,15 @@ class SwarmProtocol(Protocol):
 class Participants(dict):
     """Bind tools only after the router admits the identity to this run."""
 
-    def __init__(self, bus, task, observe):
+    def __init__(self, bus, researchers, observe):
         super().__init__(user=Harness("user", bus))
-        self.bus, self.task, self.observe = bus, task, observe
+        self.bus, self.researchers, self.observe = bus, researchers, observe
 
     def bind(self, key, *, researcher):
         if key in self:
             raise ValueError("Duplicate participant")
         self[key] = (
-            self.task.researcher(key, self.bus, self.observe)
+            self.researchers(key, self.bus, self.observe)
             if researcher
             else Harness(key, self.bus, self.observe)
         )
@@ -108,9 +110,11 @@ class RoleProtocol:
             raise ValueError("Invalid inference configuration")
         policy = network.policy()
         log = request.directory / "messages.jsonl"
-        routes = self.routes or {
-            model: request.base_url for model in self.models.values()
-        }
+        routes = (
+            request.routes
+            or self.routes
+            or {model: request.base_url for model in self.models.values()}
+        )
         usage = Usage()
         counts = Counter()
 
@@ -128,7 +132,9 @@ class RoleProtocol:
         ) as bus:
             bus.metrics = usage
             bus.backend = request.backend
-            tools = Participants(bus, request.task, observe)
+            tools = Participants(
+                bus, request.researchers or ResearchTools(request.task), observe
+            )
             for key in network.roles:
                 tools.bind(key, researcher=key in researchers)
             study = discussion(request, network, bus, tools)
@@ -248,10 +254,12 @@ class PeerToPeerProtocol:
         return {"agents": size, "model": self.role.model, "models": self.models}
 
     async def run(self, request):
+        routes = request.routes or self.routes
         await discuss(
             request.task,
             request.directory,
-            self.routes[self.role.model] if self.routes else request.base_url,
+            routes[self.role.model] if routes else request.base_url,
+            researchers=request.researchers,
             count=request.size,
             seed=request.seed,
             peer=self.role,

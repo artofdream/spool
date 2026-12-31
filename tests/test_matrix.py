@@ -16,10 +16,10 @@ from spool.benchmark import DEFAULT_SNAPSHOT, HARDWARE, MODELS, benchmark
 class MatrixTests(unittest.IsolatedAsyncioTestCase):
     def test_host_validation(self):
         with (
-            patch("scripts.gpu_matrix.shutil.which", return_value="nvidia-smi"),
+            patch("spool.gpu.shutil.which", return_value="nvidia-smi"),
             patch.dict("os.environ", {"CUDA_VISIBLE_DEVICES": "0,1,2,3,4,5,6,7"}),
             patch(
-                "scripts.gpu_matrix.subprocess.check_output",
+                "spool.gpu.subprocess.check_output",
                 return_value="".join(
                     f"{i}, id{i}, NVIDIA H200, 143771, example\n" for i in range(8)
                 ),
@@ -31,8 +31,8 @@ class MatrixTests(unittest.IsolatedAsyncioTestCase):
 
     def test_multi_gpu_socket_budget(self):
         with (
-            patch("scripts.gpu_matrix.resource.getrlimit") as limits,
-            patch("scripts.gpu_matrix.resource.setrlimit") as change,
+            patch("resource.getrlimit") as limits,
+            patch("resource.setrlimit") as change,
             contextlib.redirect_stdout(io.StringIO()),
         ):
             limits.return_value = (1024, 4096)
@@ -48,8 +48,8 @@ class MatrixTests(unittest.IsolatedAsyncioTestCase):
         rows = [["3", "GPU-x"], ["1", "GPU-y"]]
         with (
             tempfile.TemporaryDirectory() as td,
-            patch("scripts.gpu_matrix.subprocess.Popen") as spawn,
-            patch("scripts.gpu_matrix.httpx.Client") as client,
+            patch("spool.gpu.subprocess.Popen") as spawn,
+            patch("spool.gpu.httpx.Client") as client,
         ):
             process = spawn.return_value
             process.poll.side_effect = [None, None, 0, 0]

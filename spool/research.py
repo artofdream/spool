@@ -16,10 +16,10 @@ import httpx
 
 from spool.board import Board
 from spool.data import MarketData, Replay
-from spool.harness import ROOT, Harness, PolymarketHarness, Spool, tool
+from spool.harness import ROOT, Harness, PolymarketHarness, Spool
 from spool.market_task import FOCI, PolymarketTask, evidence, percent, stamp
 from spool.roles import PeerRole, broadcast_permissions, delivery_policy
-from spool.task import Task
+from spool.task import ResearchTools, Task
 
 MARKET = ROOT / "examples/nvda.json"
 MODEL = PeerRole.model
@@ -62,18 +62,23 @@ async def capture(path, market=None):
         return Replay(path)
 
 
-class PeerHarness(Harness):
-    def __init__(self, *args, friends, private_final=False, **kwargs):
-        super().__init__(*args, **kwargs)
+class PeerContacts:
+    """Add peer-only tools without changing the selected harness or its identity."""
+
+    __slots__ = ("friends", "private_final", "send")
+
+    def __init__(self, agent, friends, private_final):
         self.friends = tuple(friends)
         self.private_final = private_final
+        self.send = agent.tools["send_message"]
+        agent.tools.update(
+            list_friends=self.list_friends, send_message=self.send_message
+        )
 
-    @tool
     async def list_friends(self):
         """Return the seven board peers and the outbound contact on another board."""
         return list(self.friends)
 
-    @tool
     async def send_message(
         self, message, *, recipient_ids=None, board=None, message_type="message"
     ):
@@ -89,8 +94,21 @@ class PeerHarness(Harness):
             and any(k not in self.friends for k in recipient_ids)
         ):
             raise ValueError("Recipient outside the research group")
-        return await super().send_message(
+        return await self.send(
             message, recipient_ids=recipient_ids, board=board, message_type=message_type
+        )
+
+
+class PeerHarness(Harness):
+    """Compatibility constructor for standalone peer loops."""
+
+    def __init__(self, *args, friends, private_final=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        contacts = PeerContacts(self, friends, private_final)
+        self.friends, self.private_final = contacts.friends, private_final
+        self.list_friends, self.send_message = (
+            contacts.list_friends,
+            contacts.send_message,
         )
 
 
@@ -135,7 +153,8 @@ def peer_policy(agents, peer):
         if peer.direct_messages:
             contacts = [k for k in members[board] if k != key] + [agent["relay_to"]]
             access[key]["direct"].extend(contacts)
-        friends[key] = contacts
+        # Share the immutable contacts with the harness and the group DM stage.
+        friends[key] = tuple(contacts)
         if peer.shared_research:
             access[key]["read"].add(board)
             access[key]["post"].add(board)
@@ -338,6 +357,7 @@ async def discuss(
     progress=None,
     control_run=True,
     backend="vllm",
+    researchers=None,
 ):
     if slots < 1 or not url or backend not in ("vllm", "llama"):
         raise ValueError("Invalid inference configuration")
@@ -348,6 +368,7 @@ async def discuss(
     agents = setup(count, seed)
     policy, friends = peer_policy(agents, peer)
     problem = data if isinstance(data, Task) else PolymarketTask(data)
+    researchers = researchers or ResearchTools(problem)
     text = not isinstance(problem, PolymarketTask)
     answer_kind = "text" if text else "estimate"
     if text:
@@ -451,11 +472,8 @@ async def discuss(
         bus.backend = backend
         tools = {}
         for k in agents:
-            options = {"friends": friends[k], "private_final": not peer.post_boards}
-            if text:
-                tools[k] = problem.bind(PeerHarness(k, bus, observe, **options))
-            else:
-                tools[k] = ResearchHarness(k, bus, market, data, observe, **options)
+            tools[k] = researchers(k, bus, observe)
+            PeerContacts(tools[k], friends[k], not peer.post_boards)
         user = Harness("user", bus)
         payload = {"message_type": "research_request", "message": request}
         if peer.read_boards:

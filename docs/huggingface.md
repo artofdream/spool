@@ -48,6 +48,26 @@ The [worker](../scripts/hf_worker.py) checks the allocated GPU with `nvidia-smi`
 
 After completion the submitter saves `runs/hf/<job-id>.json` locally. It contains model names, per-protocol timings, counts of board posts and DMs, answer distributions and estimated costs. `active_usd` uses the individual run timer. `estimated_job_usd` uses the provider's total running seconds, including startup. Both use the listed rate at submission. Do not add the two estimates together.
 
+## Five-protocol check
+
+The job worker uses the same [compute interface](tasks.md#choose-a-harness-and-compute) as Python tasks. It starts the selected weights once and reuses them across protocols. To preview the five-protocol job, run the following command.
+
+```sh
+python -m scripts.hf_jobs --protocol peer_to_peer --protocol hierarchical --protocol debate --protocol recursive --protocol committee
+```
+
+On 31 December 2026 UTC, one RTX PRO 6000 Blackwell Server Edition completed all five protocols on the recorded NVIDIA question. Hugging Face reported 561 running seconds, an estimated **$0.43** including setup.
+
+| Protocol | Agents | Model calls | Board posts | DMs | Active time |
+|---|---:|---:|---:|---:|---:|
+| Peer-to-peer | 16 | 80 | 33 | 48 | 113.986 s |
+| Hierarchical | 11 | 14 | 14 | 21 | 21.875 s |
+| Debate | 8 | 32 | 33 | 24 | 6.134 s |
+| Recursive | 1 | 1 | 1 | 1 | 1.640 s |
+| Committee | 13 | 13 | 14 | 12 | 4.194 s |
+
+The recursive lead answered without requesting a specialist. The first protocol paid the cost of first-use kernel compilation. These timings describe one run in the order shown.
+
 ## Measured run
 
 On 30 December 2026 UTC, a single RTX PRO 6000 Blackwell Server Edition ran the original three protocols on the recorded NVIDIA Q4 Data Center revenue question. The YES midpoint was 51¢. The job reported **566 running seconds** at approximately **$2.75/hour**, or **$0.43** including initialization. It spent another 113 seconds scheduling.

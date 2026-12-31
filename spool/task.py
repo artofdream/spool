@@ -5,7 +5,7 @@ import json
 from collections import Counter
 from functools import cached_property
 
-from .harness import Harness, decorated_tools
+from .harness import Harness, decorated_tools, tool_names
 
 CHECKS = (
     "Identify the strongest direct evidence.",
@@ -26,6 +26,61 @@ def evidence_text(value):
     if isinstance(value, str):
         return value
     return json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+
+
+RESERVED = frozenset(tool_names(Harness)) | {
+    "list_friends",
+    "spawn",
+    "observe",
+    "evaluate",
+    "aggregate",
+}
+
+
+def check_tool(task, name, method, *bound):
+    if name in RESERVED or name.startswith("_"):
+        raise ValueError(f"Reserved task tool: {name}")
+    if not inspect.iscoroutinefunction(method):
+        raise TypeError(f"Task tool {name} must be async")
+    if type(task).observe is Task.observe:
+        try:
+            inspect.signature(method).bind(*bound)
+        except TypeError as exc:
+            raise TypeError(f"Override observe() to pass arguments to {name}") from exc
+
+
+class ResearchTools:
+    """Compile capabilities once per run. Only researcher identities get these tools."""
+
+    def __init__(self, task, harness=None):
+        cls = task.default_harness if harness is None else harness
+        if not isinstance(cls, type) or not issubclass(cls, Harness):
+            raise TypeError("Pass a Harness subclass to Swarm(harness=...).")
+        for name in tool_names(Harness):
+            if getattr(cls, name) is not getattr(Harness, name):
+                raise ValueError(f"Reserved communication tool: {name}")
+        self.inline = task._tools
+        names = []
+        for name in tool_names(cls):
+            if name in tool_names(Harness):
+                continue
+            if name in self.inline:
+                raise ValueError(f"Duplicate tool on the task and harness: {name}")
+            check_tool(task, name, getattr(cls, name), None)
+            names.append(name)
+        self.names = (*names, *self.inline)
+        missing = set(task.required_tools).difference(self.names)
+        if missing:
+            raise ValueError(f"Missing research tools: {', '.join(sorted(missing))}")
+        self.factory = cls.for_task(task)
+        inspect.signature(self.factory).bind("agent", None, observe=None)
+
+    def __call__(self, key, bus, observe):
+        agent = self.factory(key, bus, observe=observe)
+        if self.inline:
+            agent.tools.update(self.inline)
+        agent.research_tools = self.names
+        return agent
 
 
 class Researcher:
@@ -50,6 +105,8 @@ class Task:
     evidence = ""
     focuses = CHECKS
     choices = ()
+    default_harness = Harness
+    required_tools = ()
 
     def __init__(self, question=None, *, evidence=None, choices=None):
         if question is not None:
@@ -63,26 +120,7 @@ class Task:
     def _tools(self):
         methods = decorated_tools(self)
         for name, method in methods.items():
-            if name in {
-                "send_message",
-                "read_inbox",
-                "read_message_boards",
-                "list_friends",
-                "spawn",
-                "observe",
-                "evaluate",
-                "aggregate",
-            } or name.startswith("_"):
-                raise ValueError(f"Reserved task tool: {name}")
-            if not inspect.iscoroutinefunction(method):
-                raise TypeError(f"Task tool {name} must be async")
-            if type(self).observe is Task.observe:
-                try:
-                    inspect.signature(method).bind()
-                except TypeError as exc:
-                    raise TypeError(
-                        f"Override observe() to pass arguments to {name}"
-                    ) from exc
+            check_tool(self, name, method)
         return methods
 
     def validate(self):
@@ -130,15 +168,16 @@ class Task:
         return self.focuses[index % len(self.focuses)]
 
     async def collect(self, harness, assignment):
-        agent = Researcher(harness, assignment, tuple(self._tools))
+        agent = Researcher(harness, assignment, harness.research_tools)
         return evidence_text(await self.observe(agent))
 
     def bind(self, harness):
         harness.tools.update(self._tools)
+        harness.research_tools = tuple(self._tools)
         return harness
 
     def researcher(self, key, bus, observe):
-        return self.bind(Harness(key, bus, observe))
+        return ResearchTools(self)(key, bus, observe)
 
     def instructions(self, role):
         return (

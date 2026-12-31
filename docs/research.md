@@ -62,27 +62,35 @@ print(result.answer, "% YES")
 print(result.details["usage"])
 ```
 
-**Full run on eight H200s.** The YAML population requires 545,000 model calls before retries. On a dedicated host with vLLM installed, build with `cargo build --release --locked` and set `SPOOL_BIN="$PWD/target/release/spool"` in the environment. The following script starts eight local servers on ports 18400–18407 and stops them when the run exits. It uses the default population in the YAML. Use a new output directory each time.
+**Full run on eight H200s.** The YAML population requires 545,000 model calls before retries. Run the following commands inside a dedicated Linux Vast instance with vLLM 0.22.1, the Python requirements and eight visible H200s. Use a fresh output directory for each run.
+
+```sh
+cargo build --release --locked
+export SPOOL_BIN="$PWD/target/release/spool"
+python -m examples.nvda --vast-h200s 8 --agents 109000 --output runs/nvda-109k
+```
+
+The compute connector starts eight loopback servers on ports 18400–18407 and stops them when the run exits. You manage the rental separately. **Destroy the instance when you finish** to stop rental charges. The equivalent Python call below also checks the saved answers. Use the experiment YAML to keep the original role prompt.
 
 ```python
 import asyncio
-import os
 from pathlib import Path
 
-from scripts.gpu_matrix import inventory, replicas
-from spool import PolymarketTask, Swarm
+from spool import PeerToPeer, PolymarketHarness, PolymarketTask, Swarm, Vast
 from spool.runner import completed
 
-os.environ["SPOOL_IN_FLIGHT"] = "512"
-logs = Path("runs/nvda-servers")
-logs.mkdir(parents=True, exist_ok=True)
-output = Path("runs/nvda-109k")
+output = Path("runs/nvda-109k-python")
 task = PolymarketTask("bench/nvda-109k.json")
-with replicas(
-    inventory("8xh200"), "Qwen/Qwen3-0.6B", logs, 512, 18400, context_length=4096
-) as url:
-    swarm = Swarm(config="examples/nvda-109k.yaml", base_url=url, seed=102729)
-    result = asyncio.run(swarm.run(task, output=output))
+swarm = Swarm(
+    agents=109_000,
+    model="Qwen/Qwen3-0.6B",
+    protocol=PeerToPeer(),
+    harness=PolymarketHarness,
+    compute=Vast(gpu="H200", count=8, slots=512),
+    config="examples/nvda-109k.yaml",
+    seed=102729,
+)
+result = asyncio.run(swarm.run(task, output=output))
 
 details, board = completed(output)
 assert details == result.details and board.answers == result.answers
@@ -109,6 +117,21 @@ On December 31, 2026 we ran the public `Swarm.run` API with `PolymarketTask` on 
 We checked tool choices in the agent records and matched each research post, cross-group relay, recipient, reply and final answer to the Rust message log. The mean YES estimate rose from 85.99% to 87.92%. Of the 33,058 agents that revised their estimate, two crossed the 50% line. The contract was unresolved, so forecast accuracy remains unknown.
 
 The research stages and answer-board validation took 477.408 seconds ($4.19). Including task setup, serialization and verification inside the API took 482.705 seconds ($4.24). At $31.61 per host-hour, the rental through confirmed deletion cost an estimated $7.81 including startup, the additional audit and collection. These are prorated estimates excluding network transfers.
+
+### Comparing the two Python configurations
+
+We ran the same question again using `PeerToPeer()`, `PolymarketHarness`, an explicit model and the `Vast` connector above. The snapshot, YAML, seed, vLLM version, weights, replica count and 512 slots per replica were unchanged. Both runs passed every count and replay check in the table above.
+
+| Measurement | Existing servers via `base_url` | Servers managed by `Vast` |
+| --- | ---: | ---: |
+| Research and board validation | 477.408 s | 482.484 s |
+| API with warm replicas, including result verification | 482.705 s | 486.372 s |
+| Prorated warm API cost | $4.24 | $4.27 |
+| Final mean YES | 87.92% | 87.92% |
+
+We timed model startup and shutdown separately so both columns measure the same work. The second API run took 561.178 seconds including those steps and collection of replica counters. The rental through confirmed deletion cost an estimated $5.58 before transfers. With one observation per configuration, the 0.76% difference in warm API time cannot establish a throughput change.
+
+After timing, we changed the Python host to share one immutable contact list per peer. We checked all 109,000 contact lists against the recorded recipients and replayed the direct deliveries separately.
 
 ## Reproduce a run with a solo review
 

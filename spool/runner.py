@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 
 from .committee import CommitteeProtocol
+from .compute import Inference
 from .data import Replay, Unavailable
 from .debate import DebateProtocol
 from .hierarchical import HierarchicalProtocol
@@ -96,7 +97,13 @@ class ProtocolCatalog:
     """The host chooses models, permissions and routes. Callers select enabled protocols."""
 
     def __init__(
-        self, config, base_url, *, model=PeerRole.model, local=None, use_role_urls=True
+        self,
+        config,
+        base_url=None,
+        *,
+        model=PeerRole.model,
+        local=None,
+        use_role_urls=True,
     ):
         self.base_url = base_url
         self.local = local
@@ -141,6 +148,9 @@ class ProtocolCatalog:
                     )
                     continue
                 protocol.routes = {model: local.url(model) for model in models}
+            elif base_url is None:
+                # Python runs acquire their compute only after validating the task.
+                continue
             elif use_role_urls:
                 protocol.routes = model_routes(protocol.models, base_url)
             else:
@@ -159,10 +169,31 @@ class ProtocolCatalog:
         return self.protocols[name]
 
     async def execute(
-        self, protocol, size, path, data, question, notes, progress, *, seed=102729
+        self,
+        protocol,
+        size,
+        path,
+        data,
+        question,
+        notes,
+        progress,
+        *,
+        seed=102729,
+        researchers=None,
+        inference=None,
     ):
         """Run a text task or a captured market and verify the log before returning."""
-        llama = self.local is not None or os.getenv("SPOOL_BACKEND") == "llama"
+        if inference is None:
+            llama = self.local is not None or os.getenv("SPOOL_BACKEND") == "llama"
+            inference = Inference(
+                protocol.routes
+                or dict.fromkeys(protocol.models.values(), self.base_url),
+                slots=3
+                if self.local
+                else int(os.getenv("SPOOL_IN_FLIGHT", "3" if llama else "128")),
+                backend="llama" if llama else "vllm",
+            )
+        inference.validate(protocol.models)
         await protocol.run(
             Run(
                 data=data,
@@ -170,12 +201,12 @@ class ProtocolCatalog:
                 question=question,
                 notes=notes,
                 size=size,
-                base_url=self.base_url,
+                base_url=next(iter(inference.routes.values())),
+                routes=dict(inference.routes),
+                researchers=researchers,
                 progress=progress,
-                slots=3
-                if self.local
-                else int(os.getenv("SPOOL_IN_FLIGHT", "3" if llama else "128")),
-                backend="llama" if llama else "vllm",
+                slots=inference.slots,
+                backend=inference.backend,
                 seed=seed,
             )
         )
