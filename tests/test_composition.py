@@ -35,7 +35,7 @@ from spool import (
 from spool.harness import ROOT
 from spool.research import MARKET
 from spool.runner import completed
-from tests.test_jobs import model_app
+from tests.fakes import model_app
 
 
 class CompositionTests(unittest.IsolatedAsyncioTestCase):

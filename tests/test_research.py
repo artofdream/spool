@@ -1,13 +1,16 @@
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import httpx
+from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
+from spool import research
 from spool.__main__ import Demo
 from spool.board import Board
 from spool.chat import parse_input
@@ -15,9 +18,73 @@ from spool.data import MarketData, Replay
 from spool.protocols import PeerToPeerProtocol
 from spool.renderer import render
 from spool.research import MARKET, ResearchHarness, valid_local
+from tests.fakes import model
 
 
 class ResearchTests(unittest.IsolatedAsyncioTestCase):
+    async def test_solo_controls_have_matching_seeds_and_stay_private(self):
+        solo, review = {}, {}
+
+        async def respond(request):
+            body = await request.json()
+            prompt = body["messages"][-1]["content"]
+            if "Your initial estimate:" in prompt:
+                seed = body["seed"]
+                if "Peer estimates:" in prompt:
+                    review[seed] = prompt
+                else:
+                    solo[seed] = prompt
+                    result = json.dumps(
+                        {"p": 12, "text": "Control only."}, separators=(",", ":")
+                    )
+                    return web.json_response(
+                        {"choices": [{"message": {"content": result}}]}
+                    )
+            return await model(request)
+
+        app = web.Application()
+        app.router.add_post("/v1/chat/completions", respond)
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory) / "run"
+            args = [
+                "research",
+                "--snapshot",
+                str(MARKET),
+                "--out",
+                str(out),
+                "--count",
+                "16",
+                "--slots",
+                "4",
+                "--seed",
+                "23",
+            ]
+            async with TestServer(app) as server:
+                with (
+                    patch.object(sys, "argv", args),
+                    patch.dict(os.environ, VLLM_BASE_URL=str(server.make_url("/v1"))),
+                ):
+                    await research.main()
+            self.assertEqual(len(solo), 16)
+            self.assertEqual(solo.keys(), review.keys())
+            for seed, prompt in solo.items():
+                self.assertNotIn("Private answer", prompt)
+                self.assertIn("Private answer", review[seed])
+                self.assertNotIn("Control only.", review[seed])
+                self.assertEqual(prompt.splitlines()[0], review[seed].splitlines()[0])
+            meta = json.loads((out / "metadata.json").read_text())
+            self.assertTrue(meta["control"])
+            self.assertEqual(meta["usage"]["calls"], 16 * 6)
+            self.assertEqual(meta["stats"]["mean"], 51)
+            self.assertNotIn("Control only.", (out / "messages.jsonl").read_text())
+            agents = [
+                json.loads(row)
+                for row in (out / "agents.jsonl").read_text().splitlines()
+            ]
+            self.assertEqual(len(agents), 16)
+            for agent in agents:
+                self.assertEqual((agent["solo"]["p"], agent["final"]["p"]), (12, 51))
+
     async def test_question_to_board(self):
         data = Replay(MARKET)
         question = "Does NVIDIA clear this threshold?"

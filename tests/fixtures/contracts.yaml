@@ -1,0 +1,61 @@
+# Public outcomes at 5886faa. Keep these independent of the current YAML defaults.
+
+peer_to_peer:
+  voters: ["agent-00000", "agent-00001", "agent-00002", "agent-00003", "agent-00004", "agent-00005", "agent-00006", "agent-00007", "agent-00008", "agent-00009", "agent-00010", "agent-00011", "agent-00012", "agent-00013", "agent-00014", "agent-00015"]
+  models: {"peer": "Qwen/Qwen3.5-2B"}
+  text_calls: {"Qwen/Qwen3.5-2B": 64}
+  text_tools: {"list_friends": 16, "read_inbox": 48, "read_log": 16, "read_message_boards": 32, "send_message": 80}
+  market_calls: {"Qwen/Qwen3.5-2B": 80}
+  market_tools: {"get_market_price": 16, "list_friends": 16, "read_inbox": 48, "read_message_boards": 32, "send_message": 80}
+  board: {"final_answer": 16, "research": 16, "research_request": 1}
+  direct: {"question": 16, "relay": 16, "reply": 16}
+
+hierarchical:
+  voters: ["orchestrator"]
+  models: {"manager": "Qwen/Qwen3.5-2B", "orchestrator": "Qwen/Qwen3.5-9B", "worker": "Qwen/Qwen3-0.6B"}
+  text_calls: {"Qwen/Qwen3-0.6B": 8, "Qwen/Qwen3.5-2B": 4, "Qwen/Qwen3.5-9B": 2}
+  text_tools: {"read_inbox": 14, "read_log": 8, "read_message_boards": 13, "send_message": 34}
+  market_calls: {"Qwen/Qwen3-0.6B": 8, "Qwen/Qwen3.5-2B": 4, "Qwen/Qwen3.5-9B": 2}
+  market_tools: {"get_order_book": 8, "get_price_history": 3, "read_inbox": 14, "read_message_boards": 13, "send_message": 34}
+  board: {"assignment": 3, "final_answer": 1, "research": 10}
+  direct: {"assignment": 10, "research": 10, "research_request": 1}
+
+debate:
+  voters: ["con-0000", "con-0001", "con-0002", "con-0003", "pro-0000", "pro-0001", "pro-0002", "pro-0003"]
+  models: {"con": "Qwen/Qwen3.5-2B", "pro": "Qwen/Qwen3.5-2B"}
+  text_calls: {"Qwen/Qwen3.5-2B": 32}
+  text_tools: {"read_inbox": 24, "read_log": 8, "read_message_boards": 32, "send_message": 56}
+  market_calls: {"Qwen/Qwen3.5-2B": 32}
+  market_tools: {"get_order_book": 8, "get_price_history": 3, "read_inbox": 24, "read_message_boards": 32, "send_message": 56}
+  board: {"argument": 8, "challenge": 8, "final_answer": 8, "rebuttal": 8, "research_request": 1}
+  direct: {"argument": 8, "challenge": 8, "rebuttal": 8}
+
+recursive:
+  voters: ["lead"]
+  models: {"lead": "Qwen/Qwen3.5-2B", "specialist": "Qwen/Qwen3.5-2B"}
+  text_calls: {"Qwen/Qwen3.5-2B": 10}
+  text_tools: {"read_inbox": 13, "read_log": 7, "read_message_boards": 12, "send_message": 25}
+  market_calls: {"Qwen/Qwen3.5-2B": 10}
+  market_tools: {"get_order_book": 7, "get_price_history": 3, "read_inbox": 13, "read_message_boards": 12, "send_message": 25}
+  board: {"assignment": 6, "final_answer": 1, "research": 6}
+  direct: {"assignment": 6, "research": 6, "research_request": 1}
+
+committee:
+  voters: ["judge"]
+  models: {"delegate": "Qwen/Qwen3.5-2B", "judge": "Qwen/Qwen3.5-2B", "member": "Qwen/Qwen3.5-2B"}
+  text_calls: {"Qwen/Qwen3.5-2B": 13}
+  text_tools: {"read_inbox": 4, "read_log": 9, "read_message_boards": 17, "send_message": 25}
+  market_calls: {"Qwen/Qwen3.5-2B": 13}
+  market_tools: {"get_order_book": 9, "get_price_history": 3, "read_inbox": 4, "read_message_boards": 17, "send_message": 25}
+  board: {"final_answer": 1, "proposal": 3, "research": 9, "research_request": 1}
+  direct: {"proposal": 3, "research": 9}
+
+relay:
+  voters: ["reviewer-0", "reviewer-1"]
+  models: {"reviewer": "Qwen/Qwen3.5-2B", "scout": "Qwen/Qwen3.5-2B"}
+  text_calls: {"Qwen/Qwen3.5-2B": 4}
+  text_tools: {"read_inbox": 2, "read_log": 4, "read_message_boards": 4, "send_message": 4}
+  market_calls: {"Qwen/Qwen3.5-2B": 4}
+  market_tools: {"get_market_price": 2, "get_order_book": 2, "read_inbox": 2, "read_message_boards": 4, "send_message": 4}
+  board: {"final_answer": 2, "research_request": 1}
+  direct: {"research": 2}

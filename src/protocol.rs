@@ -351,6 +351,83 @@ mod tests {
     }
 
     #[test]
+    fn reject_ambiguous_identities_and_unknown_policy_fields() {
+        for ids in [vec![], vec!["a", "a"], vec!["a", "  "]] {
+            let names = ids.into_iter().map(str::to_owned).collect();
+            assert!(Bus::new(names, fixture().policy, Vec::new()).is_err());
+        }
+        let policy = serde_json::json!({
+            "boards": ["research"], "max_sends": 2, "max_recipients": 1,
+            "max_chars": 12, "max_read": 2, "max_send": 1
+        });
+        assert!(serde_json::from_value::<Policy>(policy).is_err());
+        let forged = serde_json::json!({"sender":"a","message":"hello","board":"research"});
+        assert!(serde_json::from_value::<Send>(forged).is_err());
+    }
+
+    #[test]
+    fn log_failure_does_not_publish_or_consume_budget() {
+        // A fixed, empty buffer fails on the first write.
+        let mut bus =
+            Bus::new(vec!["a".into(), "b".into()], fixture().policy, &mut [][..]).unwrap();
+        let public = Send {
+            board: Some("research".into()),
+            recipient_ids: None,
+            ..private(&[])
+        };
+        for body in [private(&["b"]), public] {
+            assert!(bus.send("a", body).is_err());
+        }
+        assert!(bus.read("b", None, 0).unwrap().is_empty());
+        assert!(bus.read("b", Some("research"), 0).unwrap().is_empty());
+        assert_eq!(bus.sent, vec![0, 0]);
+        assert!(bus.log.is_empty());
+    }
+
+    #[test]
+    fn unicode_limit_and_multiline_json_log_round_trip() {
+        let mut bus = fixture();
+        let text = "🧵".repeat(10) + "\nλ";
+        let mut msg = private(&["b"]);
+        msg.message = text.clone() + "!";
+        assert!(bus.send("a", msg).is_err());
+        let mut msg = private(&["b"]);
+        msg.message = text.clone();
+        let saved = serde_json::to_value(bus.send("a", msg).unwrap()).unwrap();
+        let log = String::from_utf8(bus.writer).unwrap();
+        assert_eq!(log.lines().count(), 1);
+        assert_eq!(saved["id"], 1);
+        assert_eq!(saved["message"], text);
+        assert_eq!(
+            saved,
+            serde_json::from_str::<serde_json::Value>(&log).unwrap()
+        );
+    }
+
+    #[test]
+    fn inbox_cursor_uses_global_ids_and_keeps_the_newest_window() {
+        let mut bus = fixture();
+        bus.send("a", private(&["d"])).unwrap();
+        bus.send("a", private(&["b"])).unwrap();
+        bus.send("b", private(&["d"])).unwrap();
+        bus.send("c", private(&["a"])).unwrap();
+        bus.send("c", private(&["d"])).unwrap();
+        let ids = |after| {
+            bus.read("d", None, after)
+                .unwrap()
+                .iter()
+                .map(|m| m.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(0), [3, 5]);
+        assert_eq!(ids(3), [5]);
+        assert_eq!(ids(4), [5]);
+        assert!(ids(5).is_empty());
+        assert!(ids(usize::MAX).is_empty());
+        assert_eq!(ids(0), [3, 5]);
+    }
+
+    #[test]
     fn specialists_inherit_only_their_parent_link_and_a_bounded_call_budget() {
         assert!(fixture().spawn("a").is_err());
         let policy = serde_json::from_value(serde_json::json!({

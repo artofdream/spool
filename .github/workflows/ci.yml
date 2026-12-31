@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -19,17 +20,26 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - name: Build and test the router
-        run: |
-          cargo fmt --check
-          cargo build --locked
-          cargo test --locked
-      - name: Test Python, the MCP bridge and the earnings example
-        run: |
-          python -m pip install -r requirements-mcp.txt
-          python -m unittest discover -s tests -v
-          python -m examples.earnings
-      - name: Recompute the published GPU table
-        run: |
-          python -m scripts.pilot_report bench/vast/360s/{rtx-pro-6000,h100,8xh200}.jsonl > "$RUNNER_TEMP/confirmed.csv"
-          diff -u bench/vast/360s/confirmed.csv "$RUNNER_TEMP/confirmed.csv"
+      - run: python -m pip install -r requirements-test.txt
+      - run: python -m playwright install --with-deps --only-shell chromium
+      - name: Run the regression suite
+        run: bash scripts/test.sh
+
+  scale:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements.txt
+      - run: cargo build --release --locked
+      - name: Check 109,000 peers with scripted inference
+        env:
+          SPOOL_TEST_PEERS: "109000"
+          SPOOL_BIN: ${{ github.workspace }}/target/release/spool
+        run: python -m unittest -v tests.test_scale

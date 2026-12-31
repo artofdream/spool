@@ -19,7 +19,7 @@ from spool import PolymarketTask, Swarm, Task, TaskResult, tool
 from spool.harness import ROOT
 from spool.research import MARKET
 from spool.runner import ProtocolCatalog, completed
-from tests.test_jobs import model_app
+from tests.fakes import model_app
 
 # Population, researchers, final voters, calls (including a fully expanded tree).
 CASES = {

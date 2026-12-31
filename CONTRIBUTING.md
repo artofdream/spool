@@ -4,21 +4,17 @@ Anyone can contribute. Fork the repository, create a branch and open a pull requ
 
 ## Local checks
 
-The test suite runs on Linux with Python 3.12, a C compiler and stable Rust. It uses local model stubs and captured market data. No API credentials, rented hardware or live trading accounts are needed.
+The [regression suite](docs/testing.md) runs on Linux with Python 3.12, a C compiler and stable Rust with rustfmt. It uses the Rust router, recorded evidence, scripted inference and a headless browser. No provider credentials or GPU are needed.
 
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -r requirements-mcp.txt
-cargo fmt --check
-cargo build --locked
-cargo test --locked
-python -m unittest discover -s tests -v
-python -m examples.incident --offline
-python -m examples.earnings
+python -m pip install -r requirements-test.txt
+python -m playwright install --with-deps --only-shell chromium
+bash scripts/test.sh
 ```
 
-The Rust integration tests use `target/debug/spool` by default. Set `SPOOL_BIN` to point at another build. The incident example should report a correct diagnosis with seven agents. The earnings example should produce three public posts and two private messages. You can verify the recorded benchmark results locally with the [report commands](bench/vast/README.md).
+The last command runs the same checks as pull request CI. If Chromium is already installed, skip the browser installation and run `SPOOL_CHROMIUM=/usr/bin/chromium bash scripts/test.sh` with its actual path. See [focused tests and scale checks](docs/testing.md#focused-checks) for faster development loops and the opt-in 109,000-agent run.
 
 ## Choosing a test
 
