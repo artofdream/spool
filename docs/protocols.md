@@ -78,7 +78,9 @@ peer_to_peer:
   post_boards: true
 ```
 
-Use a multiple of eight from 16 to 10,000. The host broadcasts the same request to all peers. Each peer checks market data and shares an initial estimate with seven others. With DMs enabled, each peer also relays evidence across groups and asks a peer a follow-up question. With DMs disabled, peers review the seven board posts directly. The default run uses five model calls per peer, or three with DMs disabled.
+Use a multiple of eight starting at 16. Peer-to-peer has **no default upper limit**. `agents` sets the starting population. To set a ceiling for a shared host, add `max_agents: 512` under `chat.peer_to_peer`. Choose a multiple of eight at least as large as `agents`. The host checks the ceiling before starting a run.
+
+The host broadcasts the same request to all peers. Each peer checks market data and shares an initial estimate with seven others. With DMs enabled, each peer also relays evidence across groups and asks a peer a follow-up question. With DMs disabled, peers review the seven board posts directly. The default Polymarket run uses five model calls per peer, or three with DMs disabled.
 
 **How many boards does one question use?** With the default permissions, one `requests` board carries the question and one `answers` board collects every final answer. Each group of eight also has a research board. A peer reads seven other estimates there and receives one from outside the group by DM. This keeps the number of estimates in its prompt constant as the swarm grows. The 16-peer example has two research boards. The [large batch replay](../media/README.md) had 109,000 peers and 13,625 research boards, plus the same two shared boards.
 

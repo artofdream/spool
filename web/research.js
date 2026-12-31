@@ -285,7 +285,7 @@ function display(run) {
     sequence++;
     error();
     const n = run.max_agents || run.members || run.workers || run.agents;
-    if (n >= cfg.min && n <= cfg.max && (n-cfg.min)%cfg.step === 0) sizes[run.protocol] = n;
+    if (n >= cfg.min && (cfg.max == null || n <= cfg.max) && (n-cfg.min)%cfg.step === 0) sizes[run.protocol] = n;
     selectMarket({question:run.contract,link:run.link});
     selectProtocol(cfg.disabled ? defaultProtocol : run.protocol);
     $('question').value = $('notes').value = '';
@@ -467,13 +467,15 @@ $('setLink').onsubmit = e => {
 };
 $('population').onclick = () => {
   const cfg = options[protocol], tree = protocol === 'hierarchical';
-  Object.assign($('agents'), {min:cfg.min,max:cfg.max,step:cfg.step,value:sizes[protocol]});
+  Object.assign($('agents'), {min:cfg.min,step:cfg.step,value:sizes[protocol]});
+  if (cfg.max == null) $('agents').removeAttribute('max');
+  else $('agents').max = cfg.max;
   text('sizeLabel',tree ? 'Workers' : protocol === 'committee' ? 'Members' : protocol === 'recursive' ? 'Agent limit' : 'Agents');
   const hints = {
     hierarchical:'Each manager can supervise 1 to 100 workers.',
     recursive:'The lead counts toward the limit of ' + cfg.max_agents + '. Agents can ask up to ' + cfg.max_children + ' specialists for help at uncertainty ' + cfg.uncertainty_threshold + '/100 or higher.',
     committee:'Choose a multiple of ' + cfg.groups + '. Each group has one additional delegate. A separate judge evaluates all forecasts.',
-    peer_to_peer:'Choose a multiple of eight from 16 to 10,000. Peers research in groups of eight.',
+    peer_to_peer:'Choose at least 16 agents in groups of eight.' + (cfg.max == null ? '' : ' This host allows up to ' + num(cfg.max) + ' peers.'),
     debate:'Choose an even number from 2 to 10,000. Each YES agent faces one NO agent for ' + rounds(cfg.rounds) + '.',
   };
   text('bounds',hints[protocol] || 'Choose ' + cfg.min + ' to ' + num(cfg.max) + ' agents in steps of ' + cfg.step + '.');

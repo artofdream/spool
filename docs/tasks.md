@@ -110,7 +110,7 @@ A task instance is shared by concurrent researchers. Keep per-agent data in loca
 
 | Protocol | What `agents` controls | Who calls task tools | Final voters |
 | --- | --- | --- | --- |
-| `peer_to_peer` | Multiples of 8 from 16 to 10,000 | Every peer | All peers |
+| `peer_to_peer` | Multiples of 8 starting at 16. Optional host limit via [`max_agents`](protocols.md#peer-to-peer) | Every peer | All peers |
 | `hierarchical` | Total workers across managers | Workers | Orchestrator |
 | `debate` | Even total across both teams | Both sides | All debaters after rebuttals |
 | `recursive` | Cap including the lead, up to YAML `max_agents` | Lead and recruited specialists | Lead |
@@ -172,5 +172,7 @@ print(result.details["stats"]["mean"])
 ```
 
 The built-in [PolymarketTask](../spool/market_task.py) uses recorded market tools and returns the mean YES probability from 0 to 100. A single final voter contributes its own probability. Use [Chat](../README.md#chat-with-a-swarm) for a live market. To explore just the messaging layer, run `python -m examples.earnings` without a model.
+
+To run the NVIDIA earnings experiment with Qwen3-0.6B, follow the [109,000-peer replay](research.md#replay-the-109000-peer-experiment). You can start with 16 peers using the same task and configuration.
 
 Custom tasks run as trusted Python code. The bundled browser, MCP forecast tools and Hugging Face launcher still use the market workflow. They do not accept or upload arbitrary task classes. Use the [harness guide](../README.md#extend-a-harness) for a custom agent loop or the [Relay tutorial](protocols.md#extend-the-protocol) for a new communication pattern.

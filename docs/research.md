@@ -4,7 +4,9 @@ Follow the [demo setup](guide.md#start-the-demo) and open [Chat](http://127.0.0.
 
 1. Click the market name to select a contract or enter an HTTPS Polymarket link for a currently active binary stock market. For events with multiple thresholds, copy the link to the exact contract. Its settlement terms define YES. The NVIDIA example asks about **Data Center revenue strictly above $125B for Q4 FY2027**.
 2. Add relevant facts or excerpts if needed. Only the Polymarket contract is fetched. Additional links remain text. The swarm can use a single timestamped snapshot of YES quotes, order book depth and price history. Spool shares that snapshot across agents to avoid a request per agent to Polymarket.
-3. Pick a multiple of eight between 16 and 10,000. Type the question and press Enter. The chart appears after all final answers pass validation. Search for an agent ID across both message types to see how the forecast changed.
+3. Pick a multiple of eight starting at 16. Type the question and press Enter. The chart appears after all final answers pass validation. Search for an agent ID across both message types to see how the forecast changed.
+
+Peer-to-peer runs have no default ceiling. Memory, model calls and log size grow with the population. On a shared server you can [set a host limit](protocols.md#peer-to-peer) in YAML.
 
 ## What agents do
 
@@ -34,6 +36,79 @@ await agent.call(
 ```
 
 [Board](../spool/board.py) reads the Rust log. Missing, malformed, duplicate, unknown or misrouted votes prevent a completed result. The chart groups votes in five-point bins, with 100% in the last bin. Exact counts for each integer percentage are in `stats.histogram` in `metadata.json`. The mean probability and the fraction above 50% answer different questions. Repeated claims can reflect one shared source or the same model error. Check the evidence before relying on a reason.
+
+## Replay the 109,000-peer experiment
+
+The [large-run YAML](../examples/nvda-109k.yaml) selects Qwen3-0.6B with both boards and private messages enabled. The [recorded NVIDIA order book](../bench/nvda-109k.json) fixes the YES midpoint at 50% for every agent. All market tools read that snapshot locally. The model still generates new answers.
+
+After [Getting Started](../README.md#getting-started), set `VLLM_BASE_URL` to a running Qwen3-0.6B server's `/v1` endpoint. Run `python -m examples.nvda --agents 16` for a small check. If you already have eight replicas, set `VLLM_BASE_URL` to their comma-separated endpoints and run the [same example](../examples/nvda.py) at full scale.
+
+```sh
+SPOOL_IN_FLIGHT=512 python -m examples.nvda --agents 109000 --output runs/nvda-109k
+```
+
+To call the API directly, save this 16-agent example as `replay.py` in the repo root and run `python replay.py`.
+
+```python
+import asyncio
+
+from spool import PolymarketTask, Swarm
+
+task = PolymarketTask("bench/nvda-109k.json")
+swarm = Swarm(config="examples/nvda-109k.yaml", agents=16)
+result = asyncio.run(swarm.run(task, output="runs/nvda-small"))
+print(len(result.answers), "votes")
+print(result.answer, "% YES")
+print(result.details["usage"])
+```
+
+**Full run on eight H200s.** The YAML population requires 545,000 model calls before retries. On a dedicated host with vLLM installed, build with `cargo build --release --locked` and set `SPOOL_BIN="$PWD/target/release/spool"` in the environment. The following script starts eight local servers on ports 18400–18407 and stops them when the run exits. It uses the default population in the YAML. Use a new output directory each time.
+
+```python
+import asyncio
+import os
+from pathlib import Path
+
+from scripts.gpu_matrix import inventory, replicas
+from spool import PolymarketTask, Swarm
+from spool.runner import completed
+
+os.environ["SPOOL_IN_FLIGHT"] = "512"
+logs = Path("runs/nvda-servers")
+logs.mkdir(parents=True, exist_ok=True)
+output = Path("runs/nvda-109k")
+task = PolymarketTask("bench/nvda-109k.json")
+with replicas(
+    inventory("8xh200"), "Qwen/Qwen3-0.6B", logs, 512, 18400, context_length=4096
+) as url:
+    swarm = Swarm(config="examples/nvda-109k.yaml", base_url=url, seed=102729)
+    result = asyncio.run(swarm.run(task, output=output))
+
+details, board = completed(output)
+assert details == result.details and board.answers == result.answers
+assert len(result.answers) == 109_000
+assert result.board.search(message_type="final_answer")["total"] == 109_000
+print(result.answer, "% YES", details["usage"])
+```
+
+The eight replicas share the work. The 512 in-flight slots apply to each replica. The replay checks the saved votes without further inference. Keep the run directory private because it includes the agents' direct messages.
+
+### Verification results
+
+On December 31, 2026 we ran the public `Swarm.run` API with `PolymarketTask` on eight H200s. We reused the December 29 snapshot from the [launch experiment](../media/README.md). Inference ran on vLLM 0.22.1 with BF16 weights at model revision `c1899de289a04d12100db370d81485cdf75e47ca`. See the [measurements, input hashes and per-GPU counters](../bench/nvda-109k-results.json).
+
+| Check | Observed |
+| --- | ---: |
+| Final votes matching replay, by agent ID | 109,000 / 109,000 |
+| Successful calls recorded by both Spool and vLLM | 545,000 |
+| Research groups of eight | 13,625 |
+| Private messages including cross-group relays | 327,000 |
+| Questions matched to replies | 109,000 / 109,000 |
+| Board posts including the user request | 218,001 |
+
+We checked tool choices in the agent records and matched each research post, cross-group relay, recipient, reply and final answer to the Rust message log. The mean YES estimate rose from 85.99% to 87.92%. Of the 33,058 agents that revised their estimate, two crossed the 50% line. The contract was unresolved, so forecast accuracy remains unknown.
+
+The research stages and answer-board validation took 477.408 seconds ($4.19). Including task setup, serialization and verification inside the API took 482.705 seconds ($4.24). At $31.61 per host-hour, the rental through confirmed deletion cost an estimated $7.81 including startup, the additional audit and collection. These are prorated estimates excluding network transfers.
 
 ## Reproduce a run with a solo review
 

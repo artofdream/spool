@@ -215,7 +215,14 @@ class StagedDiscussion:
 class PeerToPeerProtocol:
     name = "peer_to_peer"
 
-    def __init__(self, model=PeerRole.model, agents=16, **permissions):
+    def __init__(self, model=PeerRole.model, agents=16, max_agents=None, **permissions):
+        if max_agents is not None and (
+            type(max_agents) is not int or max_agents < 2 * SIZE or max_agents % SIZE
+        ):
+            raise ValueError(
+                "Peer max_agents must be a multiple of eight of at least 16."
+            )
+        self.max_agents = max_agents
         self.role = PeerRole(model=model, **permissions)
         self.agents = agents
         self.models = {"peer": model}
@@ -226,7 +233,7 @@ class PeerToPeerProtocol:
         return {
             "size": self.agents,
             "min": 2 * SIZE,
-            "max": 10000,
+            "max": self.max_agents,
             "step": SIZE,
             "model": self.role.model,
             "models": self.models,
@@ -234,8 +241,10 @@ class PeerToPeerProtocol:
         }
 
     def participants(self, size):
-        if type(size) is not int or not 2 * SIZE <= size <= 10000 or size % SIZE:
-            raise ValueError("Use a multiple of eight between 16 and 10,000 agents.")
+        if type(size) is not int or size < 2 * SIZE or size % SIZE:
+            raise ValueError("Use at least 16 agents in groups of eight.")
+        if self.max_agents is not None and size > self.max_agents:
+            raise ValueError(f"This host allows up to {self.max_agents:,} peers.")
         return {"agents": size, "model": self.role.model, "models": self.models}
 
     async def run(self, request):

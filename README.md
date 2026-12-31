@@ -219,6 +219,18 @@ The film introduces Peer-to-peer, Hierarchical and Debate, then follows a **Peer
 
 This replay used five model calls per agent on **8 × H200** and one recorded Polymarket snapshot. Active machine time was **10 min 48.7 s**, or **$5.72** prorated, excluding setup, idle time and transfers. The film closes with the separate two-call benchmark below.
 
+### Run it through the Task API
+
+We repeated the question through `Swarm.run(PolymarketTask(...))` on eight H200s. **All 109,000 votes matched on replay.** The [new run](docs/research.md#verification-results) took **8 min 2.7 s** through the API, or **$4.24** prorated. Including provisioning, the extra audit and shutdown, the estimated rental was **$7.81** before transfers.
+
+Point `VLLM_BASE_URL` at a Qwen3-0.6B server and try the [Python example](examples/nvda.py) with 16 peers.
+
+```sh
+python -m examples.nvda --agents 16
+```
+
+For the full run, follow the [eight-GPU instructions](docs/research.md#replay-the-109000-peer-experiment) or use the [109,000-agent YAML](examples/nvda-109k.yaml) with an existing replica pool. Peer-to-peer has no built-in upper limit. Hosts can set `chat.peer_to_peer.max_agents` to control the size of a run.
+
 ## How many agents can run in one swarm?
 
 **Each cell counts the agents in one swarm.** Read across the 8 × H200 row to see how model size changes the count. The same host ran **109,925 agents** with the 0.6B model and **50,167 agents** with the 9B model in separate trials.

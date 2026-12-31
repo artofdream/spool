@@ -13,11 +13,12 @@ from aiohttp import web
 from aiohttp.test_utils import TestServer
 
 from examples.incident import ResearchTask
+from examples.nvda import run as run_nvda
 from examples.scripted import reply
 from spool import PolymarketTask, Swarm, Task, TaskResult, tool
 from spool.harness import ROOT
 from spool.research import MARKET
-from spool.runner import completed
+from spool.runner import ProtocolCatalog, completed
 from tests.test_jobs import model_app
 
 # Population, researchers, final voters, calls (including a fully expanded tree).
@@ -226,6 +227,25 @@ class TaskTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(result.answers), 16)
         for call in self.calls:
             self.assertNotIn("Polymarket", call["messages"][0]["content"])
+
+    async def test_large_market_config_with_small_population_override(self):
+        server = await self.enterAsyncContext(TestServer(model_app()))
+        url = str(server.make_url("/v1"))
+        path = ROOT / "examples/nvda-109k.yaml"
+        chat = yaml.safe_load(path.read_text())["chat"]
+        catalog = ProtocolCatalog(chat, url)
+        protocol = catalog.select(catalog.default)
+        self.assertEqual(protocol.settings()["size"], 109_000)
+        self.assertIsNone(protocol.settings()["max"])
+        output = self.root / "nvda"
+        with patch.dict(os.environ, VLLM_BASE_URL=url, SPOOL_PEER_URL=url):
+            result = await run_nvda(output=output)
+        self.assertEqual(completed(output)[1].answers, result.answers)
+        self.assertEqual(result.details["model"], "Qwen/Qwen3-0.6B")
+        self.assertEqual(result.details["as_of"], 1798585942256)
+        self.assertEqual(len(result.answers), 16)
+        self.assertEqual(result.details["usage"]["calls"], 80)
+        self.assertEqual(result.details["tools"]["send_message"], 80)
 
     async def test_invalid_vote_stops_before_grading_and_closes_local_server(self):
         task = Task("Choose a letter", choices=("A", "B"))

@@ -1,0 +1,12 @@
+# Large GPU experiment. Use a smaller override for a smoke test.
+chat:
+  default_protocol: peer_to_peer
+  allow_protocol_switch: false
+  peer_to_peer:
+    agents: 109000
+    model: Qwen/Qwen3-0.6B
+    system_prompt: >-
+      You are a research agent. Forecast YES for the exact Polymarket contract below.
+    direct_messages: true
+    read_boards: true
+    post_boards: true

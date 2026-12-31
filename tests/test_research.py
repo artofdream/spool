@@ -12,6 +12,7 @@ from spool.__main__ import Demo
 from spool.board import Board
 from spool.chat import parse_input
 from spool.data import MarketData, Replay
+from spool.protocols import PeerToPeerProtocol
 from spool.renderer import render
 from spool.research import MARKET, ResearchHarness, valid_local
 
@@ -200,7 +201,7 @@ class ResearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await tool.call("list_friends"), ["b"])
         with self.assertRaises(ValueError):
             await tool.call("send_message", recipient_ids=["x"], message="unavailable")
-        for n in [0, 8, 17, 10008, True, 16.0]:
+        for n in [0, 8, 17, 109001, True, 16.0]:
             with self.assertRaises(ValueError):
                 parse_input({"agents": n, "question": "q"})
         self.assertTrue(valid_local("ask", {"pick": 1, "text": "why?"}))
@@ -215,3 +216,24 @@ class ResearchTests(unittest.IsolatedAsyncioTestCase):
         ]:
             with self.assertRaises(ValueError):
                 await MarketData(None).from_link(link)
+
+    def test_peer_size_has_no_default_ceiling(self):
+        peers = PeerToPeerProtocol()
+        self.assertIsNone(peers.settings()["max"])
+        for count in (16, 10_000, 10_008, 109_000, 200_000):
+            with self.subTest(count=count):
+                self.assertEqual(
+                    parse_input({"question": "Q", "agents": count}, peers)[3], count
+                )
+
+    def test_peer_limit_is_an_optional_host_setting(self):
+        peers = PeerToPeerProtocol(agents=16, max_agents=24)
+        self.assertEqual(peers.settings()["max"], 24)
+        self.assertEqual(peers.participants(24)["agents"], 24)
+        with self.assertRaises(ValueError):
+            parse_input({"question": "Q", "agents": 32, "max_agents": 40}, peers)
+        with self.assertRaises(ValueError):
+            PeerToPeerProtocol(agents=32, max_agents=24)
+        for limit in (0, 8, 17, True, 16.0, "32"):
+            with self.assertRaises(ValueError):
+                PeerToPeerProtocol(max_agents=limit)
