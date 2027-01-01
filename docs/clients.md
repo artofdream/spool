@@ -69,6 +69,21 @@ python -m spool.bridge --protocols --config swarm.yaml
 
 Reconnect the client to refresh its tool list. Ask it to make these calls using its own Spool tools.
 
+For a non-market question, call `investigate` with text or JSON evidence. For example:
+
+```json
+{
+  "question": "Why did checkout fail?",
+  "evidence": {"connections": "100/100", "DNS": "healthy"},
+  "choices": ["database limit", "DNS failure"],
+  "protocol": "debate"
+}
+```
+
+Pass the returned `id` to `swarm_result(run_id=...)` until `stage` is `complete` or `failed`. Read `answer` on success. Omit `choices` for free text, or supply at least two distinct labels. The swarm uses only the evidence you supply, even with `--live`. It does not fetch links or run client code.
+
+For a market forecast:
+
 1. Call `ask_swarm(question="Will NVIDIA (NVDA) Q4 Data Center revenue be above $125B?", protocol="hierarchical")`. It returns a run `id`, the protocol, participant counts and status. Optional `notes` add context for the swarm.
 2. Call `swarm_result(run_id="<returned id>")`. Each poll waits up to five seconds. Repeat until `stage` is `complete` or `failed`. Allow time for cold model startup.
 3. Report `decision.p` and compare it with `worker_stats.mean`. Repeat with `peer_to_peer` for the individual vote distribution or `debate` for `team_stats.pro` and `team_stats.con`. Probabilities in these results are percentages.
@@ -92,7 +107,7 @@ On one CPU host, Hermes intermittently failed to import its MCP 2.3.0 SDK during
 
 For OpenClaw we set `tools.toolSearch` to `false` in an isolated profile so the model received the full tool schemas directly. With tool search enabled, ask the client to discover Spool tools first. For Pi, use direct exposure as shown in the README.
 
-Some clients probe for `server/discover` before initializing. The MCP 1.x SDK can log a validation warning for that optional probe. In our tests the client continued with standard MCP initialization. Check that both swarm tools appear and that you can retrieve a completed run.
+Some clients probe for `server/discover` before initializing. The MCP 1.x SDK can log a validation warning for that optional probe. In our tests the client continued with standard MCP initialization. Check for `investigate`, `ask_swarm` and `swarm_result` and retrieve a completed run.
 
 ## Try an exchange
 

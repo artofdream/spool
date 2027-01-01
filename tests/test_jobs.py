@@ -81,6 +81,27 @@ class JobTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(run["protocol"], mode)
                 self.assertEqual(run["stats"]["count"], count)
 
+            self.jobs.live = True
+            for invalid in ({"agents": 32}, {"choices": ["only"]}, {"model": "other"}):
+                blocked = await session.call_tool(
+                    "investigate", {"question": "Why?", **invalid}
+                )
+                self.assertTrue(blocked.isError)
+            with patch("spool.jobs.capture") as capture:
+                for mode in MODES:
+                    run = await call(
+                        "investigate",
+                        question="Why?",
+                        evidence="No slots.",
+                        protocol=mode,
+                    )
+                    while run["stage"] not in {"complete", "failed"}:
+                        run = await call("swarm_result", run_id=run["id"])
+                    self.assertEqual(run["source"], "task")
+                    self.assertIn("Database limit", run["answer"])
+                    self.assertNotIn("link", run)
+                capture.assert_not_called()
+
     async def test_scope_and_single_run(self):
         pending = self.jobs.start("pi", QUESTION, "debate", "")
         with self.assertRaisesRegex(ValueError, "already running"):

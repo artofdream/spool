@@ -4,11 +4,14 @@ import json
 
 from aiohttp import web
 
+from examples.scripted import reply
 from spool.research import PATTERNS
 
 
 async def model(request):
     payload = await request.json()
+    if "json" in payload["structured_outputs"]:
+        return await reply(request)
     pattern = payload["structured_outputs"]["regex"]
     kind = next(name for name, p in PATTERNS.items() if p == pattern)
     replies = {

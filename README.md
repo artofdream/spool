@@ -337,7 +337,7 @@ All **20 client and protocol combinations** passed with live Polymarket quotes a
 
 Use `VLLM_BASE_URL` to point Spool at a running server. Python tasks can use [`VLLM`, `Vast`, `HuggingFace`](docs/tasks.md#model-selection-and-routing) or [your own compute connector](docs/tasks.md#write-a-compute-connector). The GPU connectors start model servers on hardware you already have.
 
-Custom tasks run as trusted Python code. Chat, the MCP forecast tools and the Hugging Face launcher use the Polymarket workflow.
+Custom tasks run as trusted Python code. MCP clients can [ask a non-market question](docs/clients.md#ask-a-swarm) with `investigate` and supplied evidence. Chat, `ask_swarm` and the Hugging Face launcher use the Polymarket workflow.
 
 <details>
 <summary>Serve Qwen3.5-2B on a GPU and connect Chat</summary>
