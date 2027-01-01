@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Protocol
 
 from .board import Board
-from .compute import BACKENDS
+from .compute import Backend, backend_for, validate_backend
 from .data import Replay
 from .harness import Harness, Spool
 from .market_task import PolymarketTask
@@ -30,7 +30,7 @@ class Run:
     size: int
     base_url: str
     slots: int
-    backend: str
+    backend: Backend
     progress: Callable[[str, int, int], None]
     seed: int = 102729
     researchers: ResearchTools | None = None
@@ -107,7 +107,8 @@ class RoleProtocol:
 
     async def run_roles(self, request, network, discussion, researchers, **fields):
         header = self.participants(request.size)
-        if request.slots < 1 or request.backend not in BACKENDS:
+        validate_backend(request.backend, self.models)
+        if request.slots < 1:
             raise ValueError("Invalid inference configuration")
         policy = network.policy()
         log = request.directory / "messages.jsonl"
@@ -269,7 +270,7 @@ class PeerToPeerProtocol:
             slots=request.slots,
             progress=request.progress,
             control_run=False,
-            backend=request.backend,
+            backend=backend_for(request.backend, self.role.model),
         )
 
     @staticmethod

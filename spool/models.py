@@ -106,10 +106,11 @@ class LocalModels:
         await asyncio.gather(*(proc.wait() for proc in self.processes.values()))
 
 
-def model_routes(models, base_url):
-    routes = {}
+def model_settings(models, setting, default):
+    """Roles sharing one model must agree on its endpoint and request format."""
+    values = {}
     for role, model in models.items():
-        endpoint = os.environ.get(f"SPOOL_{role.upper()}_URL", base_url)
-        if not endpoint or routes.setdefault(model, endpoint) != endpoint:
-            raise ValueError("Configure one consistent endpoint pool per model.")
-    return routes
+        value = os.environ.get(f"SPOOL_{role.upper()}_{setting}", default)
+        if not value or values.setdefault(model, value) != value:
+            raise ValueError(f"Configure one consistent {setting} per model.")
+    return values

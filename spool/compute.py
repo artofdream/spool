@@ -7,9 +7,25 @@ from dataclasses import dataclass
 from typing import Protocol
 from urllib.parse import urlsplit
 
-from .models import LocalModels, model_routes
+from .models import LocalModels, model_settings
 
 BACKENDS = ("vllm", "llama", "openai")
+Backend = str | dict[str, str]
+
+
+def validate_backend(backend: Backend, models):
+    if isinstance(backend, dict):
+        if backend.keys() != set(models.values()):
+            raise ValueError("Provide exactly one backend per requested model.")
+        values = backend.values()
+    else:
+        values = (backend,)
+    if any(value not in BACKENDS for value in values):
+        raise ValueError("Invalid inference backend")
+
+
+def backend_for(backend: Backend, model: str) -> str:
+    return backend[model] if isinstance(backend, dict) else backend
 
 
 @dataclass(frozen=True)
@@ -18,14 +34,11 @@ class Inference:
 
     routes: Mapping[str, str]
     slots: int = 128
-    backend: str = "vllm"
+    backend: Backend = "vllm"
 
     def validate(self, models):
-        if (
-            type(self.slots) is not int
-            or self.slots < 1
-            or self.backend not in BACKENDS
-        ):
+        validate_backend(self.backend, models)
+        if type(self.slots) is not int or self.slots < 1:
             raise ValueError("Invalid inference configuration")
         if not self.routes or set(self.routes) != set(models.values()):
             raise ValueError("Provide exactly one endpoint pool per requested model.")
@@ -54,7 +67,7 @@ class VLLM:
 
     base_url: str | Mapping[str, str]
     slots: int = 128
-    backend: str = "vllm"
+    backend: Backend = "vllm"
 
     @asynccontextmanager
     async def connect(self, models):
@@ -83,11 +96,13 @@ class Local:
             await local.close()
 
 
-def remote_settings():
+def remote_settings(models):
     backend = os.getenv("SPOOL_BACKEND", "vllm")
     if backend not in BACKENDS:
         backend = "vllm"
     slots = int(os.getenv("SPOOL_IN_FLIGHT", "3" if backend == "llama" else "128"))
+    if any(f"SPOOL_{role.upper()}_BACKEND" in os.environ for role in models):
+        backend = model_settings(models, "BACKEND", backend)
     return backend, slots
 
 
@@ -96,9 +111,9 @@ def default_compute(models, base_url):
     endpoint = base_url or os.getenv("VLLM_BASE_URL")
     if not endpoint:
         return Local()
-    backend, slots = remote_settings()
+    backend, slots = remote_settings(models)
     return VLLM(
-        endpoint if base_url is not None else model_routes(models, endpoint),
+        endpoint if base_url is not None else model_settings(models, "URL", endpoint),
         slots=slots,
         backend=backend,
     )
