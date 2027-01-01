@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from statistics import mean, median
 
+from .compute import apply_reasoning
 from .harness import PolymarketHarness, Spool
 
 
@@ -96,6 +97,7 @@ async def predict(bus, agent, model, prompt, *, bounded=False):
             "type": "json_schema",
             "json_schema": {"name": "forecast", "strict": True, "schema": schema},
         }
+    apply_reasoning(body)
     for _ in range(2):
         raw = await bus.request(agent, "chat", body=body)
         try:

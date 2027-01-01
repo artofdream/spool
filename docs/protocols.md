@@ -78,7 +78,7 @@ peer_to_peer:
   post_boards: true
 ```
 
-Use a multiple of eight starting at 16. Peer-to-peer has **no default upper limit**. `agents` sets the starting population. To set a ceiling for a shared host, add `max_agents: 512` under `chat.peer_to_peer`. Choose a multiple of eight at least as large as `agents`. The host checks the ceiling before starting a run.
+Use 3 or more agents. Counts of at least 16 that are multiples of eight keep the original groups of eight. Other counts use groups of at most eight. Peer-to-peer has **no default upper limit**. `agents` sets the starting population. To set a ceiling for a shared host, add `max_agents: 512` under `chat.peer_to_peer`. Choose a multiple of eight at least as large as `agents`. The host checks the ceiling before starting a run.
 
 The host broadcasts the same request to all peers. Each peer checks market data and shares an initial estimate with seven others. With DMs enabled, each peer also relays evidence across groups and asks a peer a follow-up question. With DMs disabled, peers review the seven board posts directly. The default Polymarket run uses five model calls per peer, or three with DMs disabled.
 

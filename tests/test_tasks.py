@@ -296,7 +296,7 @@ class TaskTests(unittest.IsolatedAsyncioTestCase):
         cfg = self.config("debate")
         for protocol, count, exc in (
             ("committee", 3, PermissionError),
-            ("debate", 7, ValueError),
+            ("debate", 1, ValueError),
         ):
             with self.assertRaises(exc):
                 await Swarm(

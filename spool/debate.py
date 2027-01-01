@@ -20,8 +20,8 @@ TASKS = {
 
 
 def check_size(size, rounds):
-    if type(size) is not int or not 2 <= size <= 10000 or size % 2:
-        raise ValueError("Debate needs an even number of agents from 2 to 10,000.")
+    if type(size) is not int or not 2 <= size <= 10000:
+        raise ValueError("Debate needs 2 to 10,000 agents.")
     if type(rounds) is not int or not 1 <= rounds <= 3:
         raise ValueError("Use 1 to 3 debate rounds.")
 
@@ -31,6 +31,12 @@ class Speaker:
     side: str
     opponent: str
     channel: Channel
+    others: tuple[str, ...] = ()
+
+    @property
+    def targets(self):
+        """Speakers this agent exchanges with. Even debates keep one opponent."""
+        return self.others or (self.opponent,)
 
 
 def pairings(size, channels):
@@ -45,10 +51,51 @@ def pairings(size, channels):
     return result
 
 
+def odd_pairings(size, channels):
+    """Give every speaker a partner when the count is odd.
+
+    Three speakers form one trio and exchange with both others. The rest stay
+    in the usual pro/con pairs. Even counts never use this layout.
+    """
+    trio = ["pro-0000", "con-0000", "pro-0001"]
+    result = {}
+    for key in trio:
+        side = key.split("-")[0]
+        others = tuple(other for other in trio if other != key)
+        # One board for the trio. Each sender posts once and both others read it.
+        route = Channel.from_settings(
+            channels[side], channels[side], "debate-trio"
+        )
+        # The route must also be readable by the opposite side.
+        other_side = "con" if side == "pro" else "pro"
+        if any(other.startswith(other_side) for other in others):
+            route = Channel.from_settings(
+                channels[side], channels[other_side], "debate-trio"
+            )
+        result[key] = Speaker(side, others[0], route, others)
+    pro = (size + 1) // 2
+    con = size // 2
+    pairs = min(pro - 2, con - 1)
+    for i in range(pairs):
+        for side, other in (("pro", "con"), ("con", "pro")):
+            left = f"{side}-{i + (2 if side == 'pro' else 1):04d}"
+            right = f"{other}-{i + (2 if other == 'pro' else 1):04d}"
+            route = Channel.from_settings(
+                channels[side], channels[other], f"debate-{i + 1:04d}"
+            )
+            result[left] = Speaker(side, right, route)
+    if len(result) != size:
+        raise ValueError("Odd debate layout did not place every speaker")
+    return result
+
+
 class Pairs:
     def __init__(self, size, rounds, roles):
         self.rounds = rounds
-        self.speakers = pairings(size, {k: role.channels for k, role in roles.items()})
+        channels = {k: role.channels for k, role in roles.items()}
+        self.speakers = (
+            odd_pairings(size, channels) if size % 2 else pairings(size, channels)
+        )
         self.roles = {
             key: roles[speaker.side] for key, speaker in self.speakers.items()
         }
@@ -56,9 +103,12 @@ class Pairs:
     def policy(self):
         access = broadcast_permissions(self.roles)
         for key, speaker in self.speakers.items():
-            speaker.channel.allow(access, key, [speaker.opponent])
+            speaker.channel.allow(access, key, list(speaker.targets))
         # Two copies per exchange plus a final vote. Only two speakers share a board.
         window = 2 * (1 + 2 * self.rounds) + 1
+        if any(len(speaker.targets) > 1 for speaker in self.speakers.values()):
+            # A trio member receives two messages on each exchange.
+            window *= 2
         return delivery_policy(access, max_read=window, max_sends=window)
 
 
@@ -95,6 +145,34 @@ def verify_exchange(log, speakers, rounds, *, text=False):
                 ):
                     raise ValueError("A debate challenge must be a question")
             channel = speaker.channel
+            if len(speaker.targets) > 1:
+                seen = duplicates.get(key)
+                if channel.direct and row["board"] is None:
+                    recipients = row["recipient_ids"]
+                    if (
+                        len(recipients) != 1
+                        or recipients[0] not in speaker.targets
+                        or (seen is not None and recipients[0] in seen[1])
+                    ):
+                        raise ValueError("Misrouted debate message")
+                    if seen is None:
+                        seen = [row["message"], set()]
+                        duplicates[key] = seen
+                    elif seen[0] != row["message"]:
+                        raise ValueError("Inconsistent debate copies")
+                    seen[1].add(recipients[0])
+                    if channel.board or len(seen[1]) < len(speaker.targets):
+                        continue
+                    duplicates.pop(key)
+                else:
+                    if row["board"] != channel.board or row["recipient_ids"]:
+                        raise ValueError("Misrouted debate post")
+                    if channel.direct:
+                        if seen is None or seen[0] != row["message"] or seen[1] != set(speaker.targets):
+                            raise ValueError("Inconsistent debate copies")
+                        duplicates.pop(key)
+                progress[key] += 1
+                continue
             if channel.direct and key not in duplicates:
                 if (
                     row["recipient_ids"] != [speaker.opponent]
@@ -133,7 +211,7 @@ class DebateProtocol(RoleProtocol):
             "size": self.agents,
             "min": 2,
             "max": 10000,
-            "step": 2,
+            "step": 1,
             "model": self.models["pro"],
             "rounds": self.rounds,
             **self.role_settings(),
@@ -157,7 +235,9 @@ class DebateProtocol(RoleProtocol):
     def results(path, meta):
         size, rounds, channels = meta["agents"], meta["rounds"], meta["channels"]
         check_size(size, rounds)
-        speakers = pairings(size, channels)
+        speakers = (
+            odd_pairings(size, channels) if size % 2 else pairings(size, channels)
+        )
         private = {
             key for key, s in speakers.items() if not channels[s.side]["post_boards"]
         }
@@ -228,7 +308,8 @@ class Debate(StagedDiscussion):
         transcript = [self.context[key]]
         for label, delivered in self.history:
             transcript.append(
-                f"My {label}: {delivered[key]}\nOpponent's {label}: {delivered[speaker.opponent]}"
+                f"My {label}: {delivered[key]}\nOpponent's {label}: "
+                + " | ".join(delivered[other] for other in speaker.targets)
             )
         offset = len(self.history) * self.run.size + index
         if self.run.text:
@@ -283,16 +364,22 @@ class Debate(StagedDiscussion):
             text = reply["text"]
             if number:
                 text = f"Round {number} · {text}"
+            targets = speaker.targets
             cursor = await speaker.channel.send(
-                self.tools[key], [speaker.opponent], kind, text
+                self.tools[key], list(targets), kind, text
             )
-            received = await speaker.channel.receive(
-                self.tools[speaker.opponent],
-                [key],
-                kind,
-                after_id=self.cursors.get(key, 0),
-            )
-            delivered[key] = received[key]
+            copies = []
+            for target in targets:
+                received = await speaker.channel.receive(
+                    self.tools[target],
+                    [key],
+                    kind,
+                    after_id=self.cursors.get(key, 0),
+                )
+                copies.append(received[key])
+            if len(set(copies)) != 1:
+                raise ValueError("Inconsistent debate copies")
+            delivered[key] = copies[0]
             self.cursors[key] = cursor
 
         await self.stage(label, self.network.speakers, speak)
