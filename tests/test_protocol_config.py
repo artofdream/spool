@@ -51,7 +51,7 @@ class ProtocolConfigTests(unittest.IsolatedAsyncioTestCase):
 
     def test_invalid_config_fails_at_startup(self):
         for key, value in [
-            ("agents", 17),
+            ("agents", 2),
             ("model", ""),
             ("system_prompt", " "),
             ("post_boards", 1),

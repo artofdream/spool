@@ -15,7 +15,7 @@ from statistics import mean, median
 import httpx
 
 from spool.board import Board
-from spool.compute import BACKENDS, backend_for
+from spool.compute import BACKENDS, apply_reasoning, backend_for
 from spool.data import MarketData, Replay
 from spool.harness import ROOT, Harness, PolymarketHarness, Spool
 from spool.market_task import FOCI, PolymarketTask, evidence, percent, stamp
@@ -117,9 +117,16 @@ class ResearchHarness(PeerHarness, PolymarketHarness):
     """Market tools with the same host-enforced peer permissions."""
 
 
+def classic_peer_size(n):
+    """The original layout: at least two boards of eight."""
+    return type(n) is int and n >= 2 * SIZE and n % SIZE == 0
+
+
 def setup(n, seed):
-    if type(n) is not int or n % SIZE or n < 2 * SIZE:
-        raise ValueError("Use at least two eight-person boards")
+    if type(n) is not int or n < 3:
+        raise ValueError("Use at least three agents")
+    if not classic_peer_size(n):
+        return setup_small(n, seed)
     rng = random.Random(seed)
     groups = n // SIZE
     ids = [f"agent-{i:05d}" for i in range(n)]
@@ -141,6 +148,48 @@ def setup(n, seed):
     return agents
 
 
+def setup_small(n, seed):
+    """Lay out 3 or more peers that are not two or more full boards of eight.
+
+    Groups hold at most eight agents and differ in size by at most one.
+    Relays go to another group only when every group has the same size, so each
+    agent still has exactly one relay sender. Otherwise relays are skipped.
+    """
+    rng = random.Random(seed)
+    groups = (n + SIZE - 1) // SIZE
+    base, extra = divmod(n, groups)
+    sizes = [base + (1 if g < extra else 0) for g in range(groups)]
+    ids = [f"agent-{i:05d}" for i in range(n)]
+    rng.shuffle(ids)
+    boards = []
+    start = 0
+    for size in sizes:
+        boards.append(ids[start : start + size])
+        start += size
+    relay = groups > 1 and len(set(sizes)) == 1
+    agents = {}
+    for g, members in enumerate(boards):
+        roles = list(range(len(members)))
+        rng.shuffle(roles)
+        for i, role in enumerate(roles):
+            who = members[i]
+            agent = {
+                "id": who,
+                "board": f"research-{g:04d}",
+                "role": role,
+                "relay_to": None,
+                "relay_from": None,
+            }
+            if relay:
+                offset = STEPS[i % len(STEPS)] % groups or 1
+                agent["relay_to"] = boards[(g + offset) % groups][i]
+            agents[who] = agent
+    if relay:
+        for agent in agents.values():
+            agents[agent["relay_to"]]["relay_from"] = agent["id"]
+    return agents
+
+
 def peer_policy(agents, peer):
     """Compile the same contacts used by list_friends into router permissions."""
     members = {}
@@ -152,7 +201,9 @@ def peer_policy(agents, peer):
         board = agent["board"]
         contacts = []
         if peer.direct_messages:
-            contacts = [k for k in members[board] if k != key] + [agent["relay_to"]]
+            contacts = [k for k in members[board] if k != key]
+            if agent["relay_to"] is not None:
+                contacts.append(agent["relay_to"])
             access[key]["direct"].extend(contacts)
         # Share the immutable contacts with the harness and the group DM stage.
         friends[key] = tuple(contacts)
@@ -222,7 +273,7 @@ class Usage:
             self.total[key] += (usage or {}).get(key, 0)
 
 
-def llama_schema(kind, choices=()):
+def llama_schema(kind, choices=(), picks=None):
     """Describe a vote or report for a server that accepts JSON Schema."""
     score = {"type": "integer", "minimum": 0, "maximum": 100}
     brief = {"type": "string", "minLength": 1, "maxLength": 150}
@@ -243,7 +294,7 @@ def llama_schema(kind, choices=()):
             "uncertainty": score,
             "question": brief,
         },
-        "ask": {"pick": {"enum": list(range(1, 8))}},
+        "ask": {"pick": {"enum": list(range(1, (picks or 7) + 1))}},
         "challenge": {},
         "answer": {},
     }[kind]
@@ -292,9 +343,12 @@ def valid_local(kind, row):
 
 
 async def generate(
-    bus, owner, model, common, task, kind, seed, *, budget=None, choices=()
+    bus, owner, model, common, task, kind, seed, *, budget=None, choices=(), picks=None
 ):
     pattern = PATTERNS.get(kind)
+    if kind == "ask" and picks is not None and picks != 7:
+        span = "[1]" if picks == 1 else f"[1-{picks}]"
+        pattern = pattern.replace("[1-7]", span)
     if choices:
         task += (
             "\nFor text, choose exactly one of these labels with no explanation: "
@@ -314,13 +368,14 @@ async def generate(
     if use_regex:
         body["structured_outputs"] = {"regex": pattern}
     elif backend == "vllm":
-        schema = llama_schema(kind, choices)["json_schema"]["schema"]
+        schema = llama_schema(kind, choices, picks)["json_schema"]["schema"]
         body["structured_outputs"] = {"json": schema}
     else:
-        body["response_format"] = llama_schema(kind, choices)
+        body["response_format"] = llama_schema(kind, choices, picks)
     if backend != "openai":
         body["chat_template_kwargs"] = {"enable_thinking": False}
         body["seed"] = seed
+    apply_reasoning(body)
     for attempt in range(3):
         if attempt and "seed" in body:
             body = dict(body, seed=seed + attempt * 100000)
@@ -333,8 +388,14 @@ async def generate(
                     result = json.loads(raw)
                 except ValueError:
                     continue
-                if valid_local(kind, result) and (
-                    not choices or result["text"] in choices
+                if (
+                    valid_local(kind, result)
+                    and (not choices or result["text"] in choices)
+                    and (
+                        picks is None
+                        or kind != "ask"
+                        or 1 <= result["pick"] <= picks
+                    )
                 ):
                     return result
             elif re.fullmatch(pattern, raw.strip()):
@@ -567,7 +628,7 @@ async def discuss(
                     message=initial(a),
                 )
             )["id"]
-            if not peer.direct_messages:
+            if not peer.direct_messages or a["relay_to"] is None:
                 return
             a["relay"] = (
                 await tool.call(
@@ -593,14 +654,15 @@ async def discuss(
                 for p in visible
                 if p["sender"] != a["id"] and p["message_type"] == "research"
             ]
-            if len(posts) != SIZE - 1:
+            expected = sum(other["board"] == a["board"] for other in agents.values()) - 1
+            if len(posts) != expected:
                 raise ValueError("Incomplete group research")
             random.Random(seed + i).shuffle(posts)
             a["read"] = [p["id"] for p in posts]
             packet = "\n".join(
                 f"{j}. {p['sender']}: {p['message']}" for j, p in enumerate(posts, 1)
             )
-            if peer.direct_messages:
+            if peer.direct_messages and a["relay_from"] is not None:
                 (relay,) = [m for m in inbox if m["message_type"] == "relay"]
                 if relay["sender"] != a["relay_from"]:
                     raise ValueError("Unexpected relay sender")
@@ -609,6 +671,10 @@ async def discuss(
                 packet += (
                     f"\nFrom another {source}, {relay['sender']}: {relay['message']}"
                 )
+            elif peer.direct_messages and any(
+                m["message_type"] == "relay" for m in inbox
+            ):
+                raise ValueError("Unexpected relay sender")
             return packet, posts
 
         async def ask(a, i):
@@ -622,10 +688,11 @@ async def discuss(
                 common,
                 context(a)
                 + f"Your estimate: {initial(a)}\nResearch messages:\n{packet}\n"
-                "Select one numbered message (pick 1 to 7). Ask its author a specific follow-up question "
+                f"Select one numbered message (pick 1 to {len(posts)}). Ask its author a specific follow-up question "
                 "about its evidence or uncertainty in at most 20 words. Return pick and text.",
                 "text_ask" if text else "ask",
                 seed + count + i,
+                **({} if len(posts) == 7 else {"picks": len(posts)}),
             )
             selected = posts[q["pick"] - 1]
             a["selected"] = selected["id"]
@@ -726,7 +793,7 @@ async def discuss(
                 seed + 3 * count + i,
             )
 
-        info("starting", count, "groups", count // SIZE, book_data)
+        info("starting", count, "groups", len({a["board"] for a in agents.values()}), book_data)
         for label, fn in [
             ("initial", estimate),
             ("broadcast", post),
@@ -779,7 +846,9 @@ async def discuss(
         "usage": dict(usage.total),
         "completed": datetime.now(UTC).isoformat(),
     }
-    if tool_counts["send_message"] != (5 if peer.direct_messages else 2) * count:
+    relays = sum(agent["relay_to"] is not None for agent in agents.values())
+    expected_sends = 4 * count + relays if peer.direct_messages else 2 * count
+    if tool_counts["send_message"] != expected_sends:
         raise ValueError("Incomplete peer message exchange")
     with (out / "agents.jsonl").open("x") as f:
         for a in agents.values():

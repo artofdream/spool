@@ -210,7 +210,7 @@ class SubmissionTests(unittest.TestCase):
 
     def test_validate_settings_before_submission(self):
         self.args.protocol = ["debate"]
-        self.args.agents = 3
+        self.args.agents = 1
         with self.assertRaises(ValueError):
             hf_jobs.request(self.args)
         self.args.protocol = MODES

@@ -268,7 +268,7 @@ class ResearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await tool.call("list_friends"), ["b"])
         with self.assertRaises(ValueError):
             await tool.call("send_message", recipient_ids=["x"], message="unavailable")
-        for n in [0, 8, 17, 109001, True, 16.0]:
+        for n in [0, 2, True, 16.0]:
             with self.assertRaises(ValueError):
                 parse_input({"agents": n, "question": "q"})
         self.assertTrue(valid_local("ask", {"pick": 1, "text": "why?"}))
@@ -301,6 +301,6 @@ class ResearchTests(unittest.IsolatedAsyncioTestCase):
             parse_input({"question": "Q", "agents": 32, "max_agents": 40}, peers)
         with self.assertRaises(ValueError):
             PeerToPeerProtocol(agents=32, max_agents=24)
-        for limit in (0, 8, 17, True, 16.0, "32"):
+        for limit in (0, 2, True, 16.0, "32"):
             with self.assertRaises(ValueError):
                 PeerToPeerProtocol(max_agents=limit)

@@ -34,7 +34,7 @@ class DebateTests(unittest.IsolatedAsyncioTestCase):
 
     def test_validate_before_starting(self):
         for key, values in {
-            "agents": (0, 1, 3, 10002, 4.0, False),
+            "agents": (0, 1, 10002, 4.0, False),
             "rounds": (0, 4, True, "1"),
             "roles": ({"pro": self.roles["pro"]}, {"positive": {}, "negative": {}}),
         }.items():
@@ -123,7 +123,7 @@ class DebateTests(unittest.IsolatedAsyncioTestCase):
                 "question": "Is the price reliable?",
                 "link": Replay(MARKET).market["url"],
             }
-            rejected = await client.post("/api/research", json=dict(body, agents=3))
+            rejected = await client.post("/api/research", json=dict(body, agents=1))
             self.assertEqual(rejected.status, 400)
             demo.data.from_link.assert_not_called()
             accepted = await client.post("/api/research", json=body)

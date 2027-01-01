@@ -1,5 +1,6 @@
 """Run-scoped inference. Compute owns model processes, never agents or messages."""
 
+import json
 import os
 from collections.abc import Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
@@ -117,3 +118,35 @@ def default_compute(models, base_url):
         slots=slots,
         backend=backend,
     )
+
+def apply_reasoning(body):
+    """Optionally cap reasoning on OpenAI-compatible local servers.
+
+    SPOOL_REASONING_BUDGET_TOKENS adds reasoning_budget_tokens and increases
+    max_tokens by the same amount, so the answer keeps its original budget.
+    SPOOL_CHAT_TEMPLATE_KWARGS is a JSON object merged into chat_template_kwargs.
+    Unset variables leave the request unchanged.
+    """
+    raw = os.environ.get("SPOOL_REASONING_BUDGET_TOKENS")
+    if raw is not None and raw != "":
+        if not raw.isdigit():
+            raise ValueError(
+                "SPOOL_REASONING_BUDGET_TOKENS must be a non-negative integer"
+            )
+        budget = int(raw)
+        body["reasoning_budget_tokens"] = budget
+        body["max_tokens"] = body["max_tokens"] + budget
+    kwargs = os.environ.get("SPOOL_CHAT_TEMPLATE_KWARGS")
+    if kwargs:
+        try:
+            parsed = json.loads(kwargs)
+        except ValueError as error:
+            raise ValueError(
+                "SPOOL_CHAT_TEMPLATE_KWARGS must be a JSON object"
+            ) from error
+        if not isinstance(parsed, dict):
+            raise ValueError("SPOOL_CHAT_TEMPLATE_KWARGS must be a JSON object")
+        merged = dict(body.get("chat_template_kwargs") or {})
+        merged.update(parsed)
+        body["chat_template_kwargs"] = merged
+    return body

@@ -176,6 +176,8 @@ VLLM_BASE_URL=http://127.0.0.1:8080/v1 SPOOL_BACKEND=llama \
   python -m examples.incident --agents 3
 ```
 
+Some llama.cpp chat templates still open a reasoning block when `enable_thinking` is false. Set `SPOOL_REASONING_BUDGET_TOKENS` to a non-negative integer to send `reasoning_budget_tokens` and add the same number of tokens to `max_tokens`. Set `SPOOL_CHAT_TEMPLATE_KWARGS` to a JSON object to merge extra chat-template options, including with the `openai` backend. Leave both unset to keep the previous request body.
+
 Use [`scripts.probe_server`](docs/protocols.md#check-a-server-before-a-run) to check JSON Schema support before a run. The [Strata walkthrough](docs/strata.md) shows a single-agent example using `openai`.
 
 <details>

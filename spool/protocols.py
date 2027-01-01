@@ -225,11 +225,9 @@ class PeerToPeerProtocol:
 
     def __init__(self, model=PeerRole.model, agents=16, max_agents=None, **permissions):
         if max_agents is not None and (
-            type(max_agents) is not int or max_agents < 2 * SIZE or max_agents % SIZE
+            type(max_agents) is not int or max_agents < 3
         ):
-            raise ValueError(
-                "Peer max_agents must be a multiple of eight of at least 16."
-            )
+            raise ValueError("Peer max_agents must be an integer of at least 3.")
         self.max_agents = max_agents
         self.role = PeerRole(model=model, **permissions)
         self.agents = agents
@@ -240,17 +238,17 @@ class PeerToPeerProtocol:
     def settings(self):
         return {
             "size": self.agents,
-            "min": 2 * SIZE,
+            "min": 3,
             "max": self.max_agents,
-            "step": SIZE,
+            "step": 1,
             "model": self.role.model,
             "models": self.models,
             "channels": {"peer": self.role.channels},
         }
 
     def participants(self, size):
-        if type(size) is not int or size < 2 * SIZE or size % SIZE:
-            raise ValueError("Use at least 16 agents in groups of eight.")
+        if type(size) is not int or size < 3:
+            raise ValueError("Use at least 3 agents.")
         if self.max_agents is not None and size > self.max_agents:
             raise ValueError(f"This host allows up to {self.max_agents:,} peers.")
         return {"agents": size, "model": self.role.model, "models": self.models}
