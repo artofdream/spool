@@ -16,7 +16,7 @@ from unittest.mock import Mock, patch
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
-from scripts import gpu_matrix, gpu_pilot, hf_jobs, pilot_report
+from scripts import gpu_matrix, gpu_pilot, hf_jobs, pilot_report, probe_server
 from spool import benchmark
 from spool.harness import ROOT
 
@@ -95,6 +95,34 @@ class CommandTests(unittest.TestCase):
                 self.directory,
             )
         self.assertFalse(list(self.directory.iterdir()))
+
+    def test_server_probe_distinguishes_optional_fields_and_invalid_answers(self):
+        asyncio.run(self.check_server_probe())
+
+    async def check_server_probe(self):
+        async def respond(request):
+            body = await request.json()
+            if "chat_template_kwargs" in body:
+                return web.Response(status=400)
+            schema = body["response_format"]["json_schema"]["schema"]
+            text = schema["properties"]["text"]["enum"][0]
+            if body["model"] == "ignores-schema":
+                text = "wrong answer"
+            row = {"text": text, "uncertainty": 20, "question": "Any errors?"}
+            message = {"content": json.dumps(row)}
+            return web.json_response({"choices": [{"message": message}]})
+
+        app = web.Application()
+        app.router.add_post("/v1/chat/completions", respond)
+        async with TestServer(app) as server:
+            args = [probe_server, server.make_url("/v1"), "--model"]
+            report = await asyncio.to_thread(cli, *args, "local", "--slots", 2)
+            self.assertIn("seed: pass", report)
+            self.assertIn("chat_template_kwargs: HTTP 400", report)
+            self.assertIn("batch: 2/2 passed", report)
+            with self.assertRaises(SystemExit) as error:
+                await asyncio.to_thread(cli, *args, "ignores-schema")
+            self.assertEqual(error.exception.code, 1)
 
     def test_gpu_sweep_and_pilot_confirm_real_rounds(self):
         asyncio.run(self.check_gpu_commands())

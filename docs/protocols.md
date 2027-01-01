@@ -173,6 +173,14 @@ python -m spool
 
 Set a comma-separated list for replicas of the same model. Each agent stays on one replica. The concurrency limit is shared by calls to the same URL. Only use trusted endpoints because they receive the configured `VLLM_API_KEY`, if present. Never commit credentials.
 
+### Check a server before a run
+
+```sh
+python -m scripts.probe_server "$VLLM_BASE_URL" --model Qwen/Qwen3-0.6B --slots 2
+```
+
+Use one trusted base URL ending in `/v1`. The probe sends real requests using `VLLM_API_KEY` if set. It checks a constrained JSON answer, then tries `seed` and `chat_template_kwargs` separately. These optional checks show whether requests succeed, not whether the server honors the fields. With `--slots` above one, it also submits that many requests together and checks each answer. This tests completion, not parallel execution or throughput. A failed schema or batch check exits nonzero.
+
 ## Use the chat API
 
 `POST /api/research` takes a question and a live Polymarket contract link. Omit `protocol` and `agents` to use the YAML defaults. In Hierarchical the optional `agents` field counts workers. In Debate it counts both teams together. In Recursive it caps the entire tree. In Committee it counts members across all groups, excluding delegates and the judge.
