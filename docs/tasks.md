@@ -33,6 +33,8 @@ python -m examples.incident --protocol debate --agents 4
 
 See [model routing](protocols.md#serve-the-models) for multiple endpoints. Passing `Swarm(base_url=...)` explicitly sends all roles to that endpoint. Use trusted endpoints because they receive your inputs and any configured `VLLM_API_KEY`. For an existing llama.cpp server, set `SPOOL_BACKEND=llama` as well as `VLLM_BASE_URL`.
 
+For other Chat Completions servers that support strict JSON Schema, set `SPOOL_BACKEND=openai` with `VLLM_BASE_URL`, or pass `compute=VLLM(url, backend="openai")`. This sends `response_format` instead of vLLM's `structured_outputs`. It omits `seed` and `chat_template_kwargs`: the run seed still controls Spool's own choices, not model sampling. Configure reasoning on the server so the answer is JSON without extra text.
+
 ## 2. Start with a question
 
 Save this as `my_task.py`. With either model setup above, run `python my_task.py`.
@@ -175,7 +177,7 @@ The model map uses **role names**. The route map uses **model IDs**. Workers and
 | --- | --- |
 | Omitted | Existing `base_url`, environment or local CPU setup from step 1 |
 | `Local()` | Private llama.cpp servers for the selected local weights |
-| `VLLM(url)` | An existing OpenAI-compatible endpoint or comma-separated pool. For llama.cpp pass `backend="llama"` |
+| `VLLM(url)` | An existing endpoint or comma-separated pool. Defaults to vLLM. Use `backend="llama"` for llama.cpp or `backend="openai"` for standard JSON Schema requests. |
 | `Vast(gpu="H200", count=8, slots=512)` | Eight host-local vLLM replicas per model on an [allocated machine](research.md#replay-the-109000-peer-experiment) |
 | `HuggingFace(gpu="RTX PRO 6000")` | Host-local vLLM inside a [Hugging Face Job](huggingface.md), with 32 slots per replica by default |
 

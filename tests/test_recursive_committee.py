@@ -69,7 +69,7 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
             if assess:
                 answer.update(
                     uncertainty=0
-                    if body["seed"] in self.confident_seeds
+                    if body.get("seed") in self.confident_seeds
                     else self.uncertainty,
                     question="Is the spread wide?",
                 )
@@ -226,6 +226,17 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(len(self.calls), 1)
         self.assertFalse((self.root / "metadata.json").exists())
+
+    async def test_openai_chat_validates_market_votes_without_vllm_fields(self):
+        self.invalid = 1
+        with patch.dict(os.environ, SPOOL_BACKEND="openai"):
+            run, _ = await self.chat("recursive", agents=2)
+        self.assertEqual(run["decision"]["p"], 60)
+        for body in self.calls:
+            self.assertTrue(body["response_format"]["json_schema"]["strict"])
+            self.assertNotIn("structured_outputs", body)
+            self.assertNotIn("chat_template_kwargs", body)
+            self.assertNotIn("seed", body)
 
     async def test_private_recursive_chat_with_population_override(self):
         for role in self.recursive["roles"].values():

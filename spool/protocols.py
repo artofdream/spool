@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Protocol
 
 from .board import Board
+from .compute import BACKENDS
 from .data import Replay
 from .harness import Harness, Spool
 from .market_task import PolymarketTask
@@ -106,7 +107,7 @@ class RoleProtocol:
 
     async def run_roles(self, request, network, discussion, researchers, **fields):
         header = self.participants(request.size)
-        if request.slots < 1 or request.backend not in ("llama", "vllm"):
+        if request.slots < 1 or request.backend not in BACKENDS:
             raise ValueError("Invalid inference configuration")
         policy = network.policy()
         log = request.directory / "messages.jsonl"

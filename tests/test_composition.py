@@ -158,6 +158,18 @@ class CompositionTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(owners), count)
             self.assertEqual(result.answer, 51)
 
+    async def test_openai_server_receives_only_portable_schema_requests(self):
+        result = await Swarm(
+            protocol=Recursive(), agents=2, compute=VLLM(self.url, backend="openai")
+        ).run(ResearchTask())
+        self.assertEqual(result.answer, "database limit")
+        for _, body in self.calls:
+            self.assertEqual(
+                set(body),
+                {"model", "messages", "temperature", "max_tokens", "response_format"},
+            )
+            self.assertEqual(body["response_format"]["type"], "json_schema")
+
     async def test_per_role_models_reach_the_right_server_and_keep_yaml_defaults(self):
         url = await self.endpoint("lead")
         upstream = "Qwen/Qwen3.5-2B"
