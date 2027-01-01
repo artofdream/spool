@@ -10,6 +10,7 @@
 - [x] Compare Peer-to-peer, Hierarchical, Debate, Recursive and Committee. [Protocols](#supported-protocols)
 - [x] Control who can send messages and read shared boards. [Permissions](docs/protocols.md#configure-communication)
 - [x] Connect [Codex](docs/clients.md#connect-codex), OpenCode, Pi, Hermes or OpenClaw over MCP. [Client setup](#connect-opencode-pi-hermes-or-openclaw)
+- [x] Mix vLLM, llama.cpp and other OpenAI-compatible servers in one swarm. [Inference backends](#supported-inference-backends)
 - [x] Run locally, on Vast.ai or on Hugging Face Jobs. [Compute options](#local-or-remote-gpu)
 - [x] Ask a swarm about a live Polymarket contract and inspect the votes. [Chat](#chat-with-a-swarm)
 - [x] Run 109,000 agents on one machine with eight H200s. [Results](#one-question-for-109000-agents)
@@ -43,7 +44,7 @@ python -m examples.compose --offline
 python -m examples.compose --offline --recursive
 ```
 
-For real inference on a Linux x86-64 CPU, run `python scripts/local_model.py` once, then omit `--offline`. A CPU run can take several minutes. For GPU inference, [connect a vLLM server](#local-or-remote-gpu).
+For local inference on a Linux x86-64 CPU, run `python scripts/local_model.py` once, then omit `--offline`. Spool starts llama.cpp for you. A CPU run can take several minutes. If you already have a model server, [choose its backend](#supported-inference-backends).
 
 [Python guide](docs/tasks.md) · [YAML reference](docs/protocols.md) · [Run the UI](#chat-with-a-swarm) · [Create a protocol](#build-a-communication-protocol)
 
@@ -68,7 +69,7 @@ flowchart LR
     A <--> H["Harness tools"]
     A <--> R["Rust router"]
     R <--> B["Inboxes and boards"]
-    R <--> M["llama.cpp or vLLM"]
+    R <--> M["Inference servers"]
     R --> L["Message log"]
     L --> V["Verify votes"]
 ```
@@ -78,7 +79,7 @@ flowchart LR
 | [`Task`](docs/tasks.md) | The question, evidence, allowed answers and grading rule |
 | [`Harness`](#extend-a-harness) | The tools and data each researcher can access |
 | [Protocol](#supported-protocols) | Roles, prompts, communication rules and who votes |
-| [Compute](docs/tasks.md#choose-a-harness-and-compute) | Where the models run, from a local CPU to a pool of vLLM servers |
+| [Compute](docs/tasks.md#choose-a-harness-and-compute) | Where each model runs and which [inference backend](#supported-inference-backends) it uses |
 | [`Swarm`](examples/compose.py) | The protocol, harness, models, population and compute for one run |
 
 <details>
@@ -157,6 +158,44 @@ All five work with custom Python tasks and the [Polymarket example](examples/nvd
 | [**Committee**](docs/protocols.md#committee) | Nine members work in three groups. Each delegate submits one conclusion to a judge. | The judge |
 
 Use the YAML defaults or override individual settings in Python, for example `PeerToPeer(direct_messages=False)` or `Hierarchical(managers=3)`. [Compare answers on three tasks](docs/task-runs.md) or [configure roles and permissions](docs/protocols.md).
+
+### Supported inference backends
+
+Spool can [start llama.cpp locally](#getting-started) or connect to a running server. For an existing server, set `VLLM_BASE_URL` to its trusted `/v1` endpoint and choose the request format with `SPOOL_BACKEND`.
+
+| Server | `SPOOL_BACKEND` | When to use it |
+| --- | --- | --- |
+| [vLLM](#local-or-remote-gpu) | `vllm` (default) | Your server supports vLLM’s `structured_outputs` for regex and JSON Schema. |
+| [llama.cpp](docs/tasks.md#1-run-the-example) | `llama` | You run `llama-server` yourself. In Python, `Local()` starts it and selects this backend automatically. |
+| OpenAI-compatible Chat Completions | `openai` | Your server accepts strict JSON Schema via `response_format`. Spool omits `seed` and `chat_template_kwargs`. |
+
+If llama.cpp serves `Qwen/Qwen3.5-2B` on port 8080, try the checkout investigation with up to three agents. The lead can finish alone or recruit specialists.
+
+```sh
+VLLM_BASE_URL=http://127.0.0.1:8080/v1 SPOOL_BACKEND=llama \
+  python -m examples.incident --agents 3
+```
+
+Use [`scripts.probe_server`](docs/protocols.md#check-a-server-before-a-run) to check JSON Schema support before a run. The [Strata walkthrough](docs/strata.md) shows a single-agent example using `openai`.
+
+<details>
+<summary>Mix vLLM and llama.cpp in a hierarchical swarm</summary>
+
+Serve the 9B orchestrator and 2B managers on vLLM and the 0.6B workers on llama.cpp. Use the model IDs in [swarm.yaml](swarm.yaml). Adjust the ports below, launch Chat and select **Hierarchical**.
+
+```sh
+export VLLM_BASE_URL=http://127.0.0.1:18400/v1  # 2B managers
+export SPOOL_BACKEND=vllm
+export SPOOL_ORCHESTRATOR_URL=http://127.0.0.1:18401/v1
+export SPOOL_WORKER_URL=http://127.0.0.1:18402/v1
+export SPOOL_WORKER_BACKEND=llama
+export SPOOL_IN_FLIGHT=3
+python -m spool
+```
+
+Roles that share a model ID must use the same server pool and backend. See [role settings for Chat and MCP](docs/protocols.md#serve-the-models) or [per-model routing in Python](docs/tasks.md#model-selection-and-routing).
+
+</details>
 
 ### Extend a harness
 
@@ -264,7 +303,7 @@ with httpx.Client(base_url="http://127.0.0.1:3000/api/", timeout=60) as api:
 
 ### Connect OpenCode, Pi, Hermes or OpenClaw
 
-Use the [Model Context Protocol bridge](docs/clients.md) to give an existing client an inbox, message boards and market tools. With `--protocols` the client can also ask a separate swarm to research a question. Set up [local models](#chat-with-a-swarm) or [vLLM](#local-or-remote-gpu) first.
+Use the [Model Context Protocol bridge](docs/clients.md) to give an existing client an inbox, message boards and market tools. With `--protocols` the client can also ask a separate swarm to research a question. Set up [local models](#chat-with-a-swarm) or [connect a model server](#supported-inference-backends) first.
 
 ```sh
 python -m pip install -r requirements-mcp.txt
